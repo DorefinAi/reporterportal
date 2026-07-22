@@ -1,65 +1,137 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { Zap, Clock, Image as ImageIcon, MessageSquare, RefreshCw, FileText } from "lucide-react";
+import { useApp, Report } from "@/components/AppShell";
+
+function timeAgo(ts: string): string {
+  const diff = Date.now() - new Date(ts).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} hr ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
+
+function ReportCard({ report }: { report: Report }) {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <article className="bg-white border border-border rounded-2xl overflow-hidden">
+      {report.image && (
+        <div className="relative">
+          <img src={report.image} alt={report.headline} className="w-full h-44 object-cover" />
+          <div className="absolute top-2 left-2 flex gap-1.5">
+            {report.tags.slice(0, 2).map((tag) => (
+              <span key={tag} className="text-[9px] font-bold bg-black/60 text-white px-2 py-0.5 rounded-full uppercase tracking-wide">
+                {tag}
+              </span>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      )}
+
+      <div className="p-3.5">
+        {!report.image && report.tags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            {report.tags.map((tag) => (
+              <span key={tag} className="text-[9px] font-bold bg-gray-100 text-gray-700 px-2 py-0.5 rounded-full uppercase tracking-wide">
+                {tag}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <h2 className="text-[15px] font-bold leading-snug mb-1.5">{report.headline}</h2>
+        <p className="text-xs text-muted leading-relaxed line-clamp-3">{report.description}</p>
+
+        {report.comments && (
+          <div className="mt-2.5 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-2 flex items-start gap-1.5">
+            <MessageSquare className="w-3 h-3 text-gray-500 mt-0.5 shrink-0" />
+            <p className="text-[11px] text-gray-600 italic">{report.comments}</p>
+          </div>
+        )}
+
+        <div className="flex items-center gap-2 mt-3 pt-2.5 border-t border-border/60">
+          <span className="text-[11px] text-muted flex items-center gap-1">
+            <Clock className="w-3 h-3" /> {timeAgo(report.timestamp)}
+          </span>
+          {report.image && (
+            <span className="text-[11px] text-muted flex items-center gap-1">
+              <ImageIcon className="w-3 h-3" /> Photo
+            </span>
+          )}
         </div>
-      </main>
+      </div>
+    </article>
+  );
+}
+
+export default function HomePage() {
+  const { reports } = useApp();
+  const total = reports.length;
+
+  return (
+    <div className="hide-scrollbar">
+      {/* Header */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-lg border-b border-border px-4 py-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-black flex items-center justify-center">
+              <Zap className="w-4 h-4 text-white" fill="white" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold leading-tight">NewsReport</h1>
+              <p className="text-[10px] text-muted">Reporter Portal</p>
+            </div>
+          </div>
+          <button className="p-2 bg-card border border-border rounded-xl press-effect">
+            <RefreshCw className="w-4 h-4 text-muted" />
+          </button>
+        </div>
+      </header>
+
+      {/* Stats Bar */}
+      <div className="px-4 py-3 border-b border-border/50">
+        <div className="flex items-center justify-around">
+          <div className="text-center">
+            <p className="text-lg font-extrabold">{total}</p>
+            <p className="text-[10px] text-muted font-medium">Submitted</p>
+          </div>
+          <div className="w-px h-8 bg-border" />
+          <div className="text-center">
+            <p className="text-lg font-extrabold text-green-600">{total}</p>
+            <p className="text-[10px] text-muted font-medium">In Queue</p>
+          </div>
+          <div className="w-px h-8 bg-border" />
+          <div className="text-center">
+            <p className="text-lg font-extrabold text-gray-400">0</p>
+            <p className="text-[10px] text-muted font-medium">Published</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Reports List */}
+      <div className="px-4 py-4 space-y-3">
+        <h2 className="text-xs font-bold text-muted uppercase tracking-wider">
+          Your Reports
+        </h2>
+
+        {total === 0 ? (
+          <div className="flex flex-col items-center py-16 text-center">
+            <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mb-4">
+              <FileText className="w-7 h-7 text-gray-400" />
+            </div>
+            <p className="text-sm font-semibold text-gray-600">No reports yet</p>
+            <p className="text-xs text-gray-400 mt-1">Tap Submit to file your first report</p>
+          </div>
+        ) : (
+          reports.map((report) => (
+            <ReportCard key={report.id} report={report} />
+          ))
+        )}
+      </div>
+
+      <div className="h-8" />
     </div>
   );
 }

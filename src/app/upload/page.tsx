@@ -1,0 +1,344 @@
+"use client";
+
+import { useState, useRef } from "react";
+import { Camera, X, Send, CheckCircle2, Image as ImageIcon, Plus } from "lucide-react";
+import { useApp } from "@/components/AppShell";
+
+const TAG_OPTIONS = [
+  "Breaking News",
+  "Politics",
+  "NEET Protest",
+  "Local",
+  "Environment",
+  "Sports",
+  "Crime",
+  "Education",
+  "Health",
+  "Other",
+];
+
+interface FormData {
+  headline: string;
+  description: string;
+  image: File | null;
+  imagePreview: string;
+  comments: string;
+  tags: string[];
+}
+
+const emptyForm: FormData = {
+  headline: "",
+  description: "",
+  image: null,
+  imagePreview: "",
+  comments: "",
+  tags: [],
+};
+
+export default function UploadPage() {
+  const { addReport } = useApp();
+  const [form, setForm] = useState<FormData>(emptyForm);
+  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [customTag, setCustomTag] = useState("");
+  const [showCustomInput, setShowCustomInput] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const update = <K extends keyof FormData>(key: K, value: FormData[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const toggleTag = (tag: string) => {
+    if (tag === "Other") {
+      setShowCustomInput(!showCustomInput);
+      return;
+    }
+    setForm((prev) => ({
+      ...prev,
+      tags: prev.tags.includes(tag)
+        ? prev.tags.filter((t) => t !== tag)
+        : [...prev.tags, tag],
+    }));
+  };
+
+  const addCustomTag = () => {
+    const trimmed = customTag.trim();
+    if (trimmed && !form.tags.includes(trimmed)) {
+      setForm((prev) => ({ ...prev, tags: [...prev.tags, trimmed] }));
+      setCustomTag("");
+    }
+  };
+
+  const removeTag = (tag: string) => {
+    setForm((prev) => ({ ...prev, tags: prev.tags.filter((t) => t !== tag) }));
+  };
+
+  const handleImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const preview = URL.createObjectURL(file);
+    update("image", file);
+    update("imagePreview", preview);
+  };
+
+  const removeImage = () => {
+    if (form.imagePreview) URL.revokeObjectURL(form.imagePreview);
+    update("image", null);
+    update("imagePreview", "");
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  const handleSubmit = async () => {
+    if (!form.headline.trim() || !form.description.trim()) return;
+
+    setSubmitting(true);
+
+    // Dummy submit — simulate network delay
+    await new Promise((r) => setTimeout(r, 1200));
+
+    // Save to context + localStorage
+    addReport({
+      headline: form.headline,
+      description: form.description,
+      image: form.imagePreview || null,
+      comments: form.comments,
+      tags: form.tags,
+    });
+
+    setSubmitting(false);
+    setSubmitted(true);
+
+    // Reset form after brief success flash
+    setTimeout(() => {
+      setSubmitted(false);
+      if (form.imagePreview) URL.revokeObjectURL(form.imagePreview);
+      setForm(emptyForm);
+      setCustomTag("");
+      setShowCustomInput(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }, 1800);
+  };
+
+  const canSubmit =
+    form.headline.trim().length > 0 &&
+    form.description.trim().length > 0 &&
+    !submitting;
+
+  return (
+    <div className="hide-scrollbar min-h-dvh flex flex-col">
+      {/* Header */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-lg border-b border-border px-4 py-3">
+        <h1 className="text-lg font-extrabold text-center">Submit Report</h1>
+      </header>
+
+      {/* Success Overlay */}
+      {submitted && (
+        <div className="fixed inset-0 z-50 bg-white/95 flex flex-col items-center justify-center gap-4 animate-in fade-in duration-200">
+          <div className="w-20 h-20 rounded-full bg-green-100 flex items-center justify-center">
+            <CheckCircle2 className="w-10 h-10 text-green-600" />
+          </div>
+          <div className="text-center">
+            <p className="text-lg font-extrabold">Report Submitted</p>
+            <p className="text-sm text-muted mt-1">Ready for the next one</p>
+          </div>
+        </div>
+      )}
+
+      {/* Form */}
+      <div className="flex-1 px-4 py-5 space-y-5">
+        {/* Headline */}
+        <div>
+          <label className="text-xs font-bold text-muted mb-1.5 block uppercase tracking-wider">
+            Headline <span className="text-brand">*</span>
+          </label>
+          <input
+            type="text"
+            value={form.headline}
+            onChange={(e) => update("headline", e.target.value)}
+            placeholder="Give a clear, factual headline"
+            maxLength={120}
+            className="w-full bg-card border border-border rounded-xl px-3 py-3 text-sm font-semibold outline-none focus:border-brand transition-colors placeholder:text-muted/50"
+          />
+          <p className="text-[10px] text-muted mt-1 text-right">{form.headline.length}/120</p>
+        </div>
+
+        {/* Description */}
+        <div>
+          <label className="text-xs font-bold text-muted mb-1.5 block uppercase tracking-wider">
+            Description <span className="text-brand">*</span>
+          </label>
+          <textarea
+            value={form.description}
+            onChange={(e) => update("description", e.target.value)}
+            placeholder="What happened? Include who, what, when, where..."
+            rows={5}
+            maxLength={2000}
+            className="w-full bg-card border border-border rounded-xl px-3 py-3 text-sm outline-none focus:border-brand transition-colors placeholder:text-muted/50 resize-none"
+          />
+          <p className="text-[10px] text-muted mt-1 text-right">{form.description.length}/2000</p>
+        </div>
+
+        {/* Image Upload (Optional) */}
+        <div>
+          <label className="text-xs font-bold text-muted mb-1.5 block uppercase tracking-wider">
+            Image <span className="text-muted/60 font-normal">(optional)</span>
+          </label>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            onChange={handleImage}
+            className="hidden"
+          />
+          {form.imagePreview ? (
+            <div className="relative rounded-xl overflow-hidden border border-border">
+              <img
+                src={form.imagePreview}
+                alt="Preview"
+                className="w-full h-48 object-cover"
+              />
+              <button
+                onClick={removeImage}
+                className="absolute top-2 right-2 w-7 h-7 bg-black/60 rounded-full flex items-center justify-center press-effect"
+              >
+                <X className="w-4 h-4 text-white" />
+              </button>
+              <div className="absolute bottom-2 left-2 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full font-medium">
+                {form.image?.name}
+              </div>
+            </div>
+          ) : (
+            <button
+              onClick={() => fileRef.current?.click()}
+              className="w-full border-2 border-dashed border-border rounded-xl py-6 flex flex-col items-center gap-2 press-effect hover:border-brand/40 transition-colors"
+            >
+              <div className="w-12 h-12 rounded-full bg-card border border-border flex items-center justify-center">
+                <ImageIcon className="w-5 h-5 text-muted" />
+              </div>
+              <p className="text-xs font-semibold text-muted">Tap to add a photo</p>
+              <p className="text-[10px] text-muted/60">JPG, PNG up to 10MB</p>
+            </button>
+          )}
+        </div>
+
+        {/* Comments (Optional) */}
+        <div>
+          <label className="text-xs font-bold text-muted mb-1.5 block uppercase tracking-wider">
+            Additional Notes <span className="text-muted/60 font-normal">(optional)</span>
+          </label>
+          <textarea
+            value={form.comments}
+            onChange={(e) => update("comments", e.target.value)}
+            placeholder="Any extra context, sources, or notes for the editor..."
+            rows={2}
+            className="w-full bg-card border border-border rounded-xl px-3 py-3 text-sm outline-none focus:border-brand transition-colors placeholder:text-muted/50 resize-none"
+          />
+        </div>
+
+        {/* Tags */}
+        <div>
+          <label className="text-xs font-bold text-muted mb-2 block uppercase tracking-wider">
+            Tags
+          </label>
+
+          {/* Selected Tags */}
+          {form.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mb-2.5">
+              {form.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center gap-1 text-xs font-semibold bg-brand text-white px-2.5 py-1 rounded-full"
+                >
+                  {tag}
+                  <button onClick={() => removeTag(tag)} className="press-effect">
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Tag Options */}
+          <div className="flex flex-wrap gap-2">
+            {TAG_OPTIONS.map((tag) => {
+              const selected = form.tags.includes(tag);
+              const isOther = tag === "Other";
+              return (
+                <button
+                  key={tag}
+                  onClick={() => toggleTag(tag)}
+                  className={`text-xs font-semibold px-3 py-1.5 rounded-full press-effect transition-all ${
+                    isOther
+                      ? showCustomInput
+                        ? "bg-brand text-white shadow-sm shadow-red-500/20"
+                        : "bg-card text-muted border border-border border-dashed"
+                      : selected
+                      ? "bg-brand text-white shadow-sm shadow-red-500/20"
+                      : "bg-card text-muted border border-border"
+                  }`}
+                >
+                  {isOther && <Plus className="w-3 h-3 inline mr-0.5" />}
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Custom Tag Input */}
+          {showCustomInput && (
+            <div className="mt-2.5 flex items-center gap-2">
+              <input
+                type="text"
+                value={customTag}
+                onChange={(e) => setCustomTag(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addCustomTag();
+                  }
+                }}
+                placeholder="Type a custom tag..."
+                maxLength={30}
+                className="flex-1 bg-card border border-border rounded-xl px-3 py-2 text-xs font-medium outline-none focus:border-brand transition-colors placeholder:text-muted/50"
+              />
+              <button
+                onClick={addCustomTag}
+                disabled={!customTag.trim()}
+                className={`px-3 py-2 rounded-xl text-xs font-bold press-effect transition-colors ${
+                  customTag.trim()
+                    ? "bg-brand text-white"
+                    : "bg-gray-100 text-gray-400"
+                }`}
+              >
+                Add
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Submit Button */}
+        <button
+          onClick={handleSubmit}
+          disabled={!canSubmit}
+          className={`w-full py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all press-effect ${
+            canSubmit
+              ? "bg-brand text-white shadow-lg shadow-red-500/25"
+              : "bg-gray-200 text-gray-400 cursor-not-allowed"
+          }`}
+        >
+          {submitting ? (
+            <>
+              <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+              Submitting...
+            </>
+          ) : (
+            <>
+              <Send className="w-4 h-4" />
+              Submit Report
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
