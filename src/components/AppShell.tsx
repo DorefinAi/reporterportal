@@ -1,7 +1,6 @@
 "use client";
 
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { usePathname } from "next/navigation";
 import BottomNav from "@/components/BottomNav";
 import LoginPage from "@/components/LoginPage";
 
@@ -13,6 +12,7 @@ export interface Report {
   comments: string;
   tags: string[];
   timestamp: string;
+  status: "draft" | "submitted" | "reviewing" | "published";
 }
 
 interface AppContextType {
@@ -37,15 +37,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [loggedIn, setLoggedIn] = useState(false);
   const [checking, setChecking] = useState(true);
   const [reports, setReports] = useState<Report[]>([]);
-  const pathname = usePathname();
 
   useEffect(() => {
-    const auth = localStorage.getItem("newsreport_auth");
-    if (auth === "true") setLoggedIn(true);
-    const stored = localStorage.getItem("newsreport_reports");
-    if (stored) {
-      try { setReports(JSON.parse(stored)); } catch {}
-    } else {
+    const restore = window.setTimeout(() => {
+      const auth = localStorage.getItem("newsreport_auth");
+      if (auth === "true") setLoggedIn(true);
+      const stored = localStorage.getItem("newsreport_reports");
+      if (stored) {
+        try { setReports(JSON.parse(stored)); } catch {}
+      } else {
       const seed: Report[] = [
         {
           id: "1",
@@ -55,6 +55,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           comments: "Editor note: get official police statement",
           tags: ["NEET Protest", "Politics", "Breaking News"],
           timestamp: new Date(Date.now() - 120000).toISOString(),
+          status: "reviewing",
         },
         {
           id: "2",
@@ -64,6 +65,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           comments: "",
           tags: ["Local", "Breaking News"],
           timestamp: new Date(Date.now() - 1080000).toISOString(),
+          status: "submitted",
         },
         {
           id: "3",
@@ -73,6 +75,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           comments: "Verified with minister\u2019s press office",
           tags: ["NEET Protest", "Education", "Politics"],
           timestamp: new Date(Date.now() - 3600000).toISOString(),
+          status: "published",
         },
         {
           id: "4",
@@ -82,12 +85,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           comments: "Check with county fire dept for latest numbers",
           tags: ["Environment", "Breaking News"],
           timestamp: new Date(Date.now() - 7200000).toISOString(),
+          status: "reviewing",
         },
       ];
-      localStorage.setItem("newsreport_reports", JSON.stringify(seed));
-      setReports(seed);
-    }
-    setChecking(false);
+        localStorage.setItem("newsreport_reports", JSON.stringify(seed));
+        setReports(seed);
+      }
+      setChecking(false);
+    }, 0);
+    return () => window.clearTimeout(restore);
   }, []);
 
   const login = useCallback(() => {

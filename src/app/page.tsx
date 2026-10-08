@@ -1,137 +1,44 @@
 "use client";
 
-import { Zap, Clock, Image as ImageIcon, MessageSquare, RefreshCw, FileText } from "lucide-react";
-import { useApp, Report } from "@/components/AppShell";
+import Link from "next/link";
+import { ArrowUpRight, Camera, CheckCircle2, ChevronRight, Clock3, FileText, Send } from "lucide-react";
+import { Report, useApp } from "@/components/AppShell";
 
-function timeAgo(ts: string): string {
-  const diff = Date.now() - new Date(ts).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins} min ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs} hr ago`;
-  const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
+const statusStyle = { draft: "bg-brand-light text-brand", submitted: "bg-amber-50 text-amber-800", reviewing: "bg-sky-50 text-sky-800", published: "bg-emerald-50 text-emerald-800" };
+const statusCopy = { draft: "Draft", submitted: "Submitted", reviewing: "In editorial review", published: "Published" };
+
+function timeAgo(timestamp: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(timestamp).getTime()) / 60000));
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} hr ago`;
+  return `${Math.floor(minutes / 1440)}d ago`;
 }
 
-function ReportCard({ report }: { report: Report }) {
-  return (
-    <article className="bg-white border border-border rounded-2xl overflow-hidden">
-      {report.image && (
-        <div className="relative">
-          <img src={report.image} alt={report.headline} className="w-full h-44 object-cover" />
-          <div className="absolute top-2 left-2 flex gap-1.5">
-            {report.tags.slice(0, 2).map((tag) => (
-              <span key={tag} className="text-[9px] font-bold bg-black/60 text-white px-2 py-0.5 rounded-full uppercase tracking-wide">
-                {tag}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="p-3.5">
-        {!report.image && report.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-2">
-            {report.tags.map((tag) => (
-              <span key={tag} className="text-[9px] font-bold bg-gray-100 text-gray-700 px-2 py-0.5 rounded-full uppercase tracking-wide">
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
-
-        <h2 className="text-[15px] font-bold leading-snug mb-1.5">{report.headline}</h2>
-        <p className="text-xs text-muted leading-relaxed line-clamp-3">{report.description}</p>
-
-        {report.comments && (
-          <div className="mt-2.5 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-2 flex items-start gap-1.5">
-            <MessageSquare className="w-3 h-3 text-gray-500 mt-0.5 shrink-0" />
-            <p className="text-[11px] text-gray-600 italic">{report.comments}</p>
-          </div>
-        )}
-
-        <div className="flex items-center gap-2 mt-3 pt-2.5 border-t border-border/60">
-          <span className="text-[11px] text-muted flex items-center gap-1">
-            <Clock className="w-3 h-3" /> {timeAgo(report.timestamp)}
-          </span>
-          {report.image && (
-            <span className="text-[11px] text-muted flex items-center gap-1">
-              <ImageIcon className="w-3 h-3" /> Photo
-            </span>
-          )}
-        </div>
+function ReportRow({ report }: { report: Report }) {
+  const status = report.status ?? "submitted";
+  return <article className="border-b border-border py-4 last:border-0">
+    <div className="flex gap-3">
+      {report.image ? <img src={report.image} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" /> : <div className="h-20 w-20 shrink-0 rounded-xl bg-brand-light flex items-center justify-center"><FileText className="h-5 w-5 text-brand" aria-hidden="true" /></div>}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-2"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${statusStyle[status]}`}>{statusCopy[status]}</span><span className="shrink-0 text-[11px] text-muted">{timeAgo(report.timestamp)}</span></div>
+        <h2 className="mt-2 text-[15px] font-bold leading-snug text-foreground">{report.headline}</h2>
+        <p className="mt-1 line-clamp-1 text-xs leading-relaxed text-muted">{report.description}</p>
       </div>
-    </article>
-  );
+    </div>
+  </article>;
 }
 
 export default function HomePage() {
   const { reports } = useApp();
-  const total = reports.length;
-
-  return (
-    <div className="hide-scrollbar">
-      {/* Header */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-lg border-b border-border px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-black flex items-center justify-center">
-              <Zap className="w-4 h-4 text-white" fill="white" />
-            </div>
-            <div>
-              <h1 className="text-base font-extrabold leading-tight">NewsReport</h1>
-              <p className="text-[10px] text-muted">Reporter Portal</p>
-            </div>
-          </div>
-          <button className="p-2 bg-card border border-border rounded-xl press-effect">
-            <RefreshCw className="w-4 h-4 text-muted" />
-          </button>
-        </div>
-      </header>
-
-      {/* Stats Bar */}
-      <div className="px-4 py-3 border-b border-border/50">
-        <div className="flex items-center justify-around">
-          <div className="text-center">
-            <p className="text-lg font-extrabold">{total}</p>
-            <p className="text-[10px] text-muted font-medium">Submitted</p>
-          </div>
-          <div className="w-px h-8 bg-border" />
-          <div className="text-center">
-            <p className="text-lg font-extrabold text-green-600">{total}</p>
-            <p className="text-[10px] text-muted font-medium">In Queue</p>
-          </div>
-          <div className="w-px h-8 bg-border" />
-          <div className="text-center">
-            <p className="text-lg font-extrabold text-gray-400">0</p>
-            <p className="text-[10px] text-muted font-medium">Published</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Reports List */}
-      <div className="px-4 py-4 space-y-3">
-        <h2 className="text-xs font-bold text-muted uppercase tracking-wider">
-          Your Reports
-        </h2>
-
-        {total === 0 ? (
-          <div className="flex flex-col items-center py-16 text-center">
-            <div className="w-16 h-16 rounded-full bg-gray-100 flex items-center justify-center mb-4">
-              <FileText className="w-7 h-7 text-gray-400" />
-            </div>
-            <p className="text-sm font-semibold text-gray-600">No reports yet</p>
-            <p className="text-xs text-gray-400 mt-1">Tap Submit to file your first report</p>
-          </div>
-        ) : (
-          reports.map((report) => (
-            <ReportCard key={report.id} report={report} />
-          ))
-        )}
-      </div>
-
-      <div className="h-8" />
-    </div>
-  );
+  const submitted = reports.filter((report) => (report.status ?? "submitted") === "submitted").length;
+  const reviewing = reports.filter((report) => report.status === "reviewing").length;
+  const published = reports.filter((report) => report.status === "published").length;
+  return <div className="min-h-dvh bg-background pb-7">
+    <header className="px-5 pb-5 pt-6"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-signal">NewsReport</p><h1 className="mt-1 text-3xl font-black tracking-[-0.035em] text-brand">Your reporting desk</h1><p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">File verified leads and follow every story through editorial review.</p></div><div className="mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand text-white" aria-label="Verified reporter"><CheckCircle2 className="h-5 w-5" /></div></div></header>
+    <section className="mx-4 overflow-hidden rounded-2xl bg-brand px-5 py-5 text-white shadow-[0_14px_28px_rgba(25,43,69,0.18)]"><div className="flex items-start justify-between gap-4"><div><h2 className="text-xl font-bold tracking-[-0.02em]">See something worth reporting?</h2><p className="mt-1 max-w-xs text-sm leading-relaxed text-white/75">A clear account, location and photo help editors act quickly.</p></div><Camera className="mt-1 h-6 w-6 shrink-0 text-white/80" /></div><Link href="/upload" className="mt-5 flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-brand transition-transform active:scale-[0.98]">File a report <ArrowUpRight className="h-4 w-4" /></Link></section>
+    <section className="px-5 pt-7" aria-labelledby="status-heading"><div className="flex items-end justify-between"><div><h2 id="status-heading" className="text-lg font-bold text-foreground">Story status</h2><p className="mt-1 text-xs text-muted">Your work, at a glance</p></div><span className="text-xs font-semibold text-muted">{reports.length} total</span></div><div className="mt-4 grid grid-cols-3 divide-x divide-border rounded-2xl border border-border bg-card">{[[submitted, "Submitted", "text-amber-800"], [reviewing, "In review", "text-sky-800"], [published, "Published", "text-emerald-800"]].map(([value, label, tone]) => <div key={String(label)} className="px-2 py-4 text-center"><p className={`text-2xl font-black ${tone}`}>{value}</p><p className="mt-1 text-[11px] font-semibold text-muted">{label}</p></div>)}</div></section>
+    <section className="px-5 pt-8" aria-labelledby="reports-heading"><div className="flex items-center justify-between"><h2 id="reports-heading" className="text-lg font-bold text-foreground">Recent reports</h2><Link href="/upload" className="flex items-center gap-1 text-xs font-bold text-signal">New report <ChevronRight className="h-3.5 w-3.5" /></Link></div>{reports.length === 0 ? <div className="mt-4 rounded-2xl border border-dashed border-border bg-card px-5 py-10 text-center"><Send className="mx-auto h-6 w-6 text-muted" /><p className="mt-3 font-bold">Your desk is clear</p><p className="mt-1 text-sm text-muted">Submit your first report when news breaks.</p></div> : <div className="mt-3">{reports.map((report) => <ReportRow key={report.id} report={report} />)}</div>}</section>
+    <p className="flex items-center justify-center gap-1 px-5 pt-6 text-center text-[11px] text-muted"><Clock3 className="h-3 w-3" /> Editorial reviews are simulated in this static prototype.</p>
+  </div>;
 }

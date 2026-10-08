@@ -25,7 +25,7 @@ export default function BottomNav() {
       {/* Semi-circle button sitting above the nav */}
       <div className="flex justify-center -mb-6 relative z-10">
         <Link href="/upload" className="press-effect">
-          <div className="w-14 h-14 rounded-full bg-black flex items-center justify-center shadow-xl shadow-black/20 border-4 border-white">
+          <div className="w-14 h-14 rounded-full bg-brand flex items-center justify-center shadow-xl shadow-black/20 border-4 border-background">
             <Plus className="w-6 h-6 text-white" strokeWidth={3} />
           </div>
         </Link>
@@ -33,11 +33,11 @@ export default function BottomNav() {
 
       {/* Nav bar */}
       <nav
-        className="bg-white/95 backdrop-blur-lg border-t border-border relative"
+        className="bg-card/95 backdrop-blur-lg border-t border-border relative"
         style={{ paddingBottom: "var(--safe-bottom)" }}
       >
         {/* Notch cutout behind the button */}
-        <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-20 h-6 bg-white/95 backdrop-blur-lg rounded-t-3xl" />
+        <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-20 h-6 bg-card/95 backdrop-blur-lg rounded-t-3xl" />
 
         <div className="flex items-center justify-around max-w-lg mx-auto h-16 pt-1">
           {tabs.map((tab) => {
@@ -53,13 +53,13 @@ export default function BottomNav() {
               >
                 <Icon
                   className={`w-6 h-6 transition-colors ${
-                    active ? "text-black" : "text-gray-400"
+                    active ? "text-brand" : "text-gray-400"
                   }`}
                   strokeWidth={active ? 2.5 : 2}
                 />
                 <span
                   className={`text-[10px] mt-0.5 transition-colors ${
-                    active ? "text-black font-semibold" : "text-gray-400"
+                    active ? "text-brand font-semibold" : "text-gray-400"
                   }`}
                 >
                   {tab.label}

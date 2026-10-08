@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useRef } from "react";
-import { Camera, X, Send, CheckCircle2, Image as ImageIcon, Plus } from "lucide-react";
+import { X, Send, CheckCircle2, Image as ImageIcon, Plus, ShieldCheck, MapPin } from "lucide-react";
 import { useApp } from "@/components/AppShell";
 
 const TAG_OPTIONS = [
@@ -103,6 +103,7 @@ export default function UploadPage() {
       image: form.imagePreview || null,
       comments: form.comments,
       tags: form.tags,
+      status: "submitted",
     });
 
     setSubmitting(false);
@@ -126,9 +127,9 @@ export default function UploadPage() {
 
   return (
     <div className="hide-scrollbar min-h-dvh flex flex-col">
-      {/* Header */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-lg border-b border-border px-4 py-3">
-        <h1 className="text-lg font-extrabold text-center">Submit Report</h1>
+      <header className="sticky top-0 z-40 bg-background/95 backdrop-blur-lg border-b border-border px-5 py-4">
+        <p className="text-xs font-bold uppercase tracking-[0.16em] text-signal">New report</p>
+        <h1 className="mt-1 text-2xl font-black tracking-[-0.03em] text-brand">Help the newsroom act on what you saw.</h1>
       </header>
 
       {/* Success Overlay */}
@@ -138,14 +139,18 @@ export default function UploadPage() {
             <CheckCircle2 className="w-10 h-10 text-green-600" />
           </div>
           <div className="text-center">
-            <p className="text-lg font-extrabold">Report Submitted</p>
-            <p className="text-sm text-muted mt-1">Ready for the next one</p>
+            <p className="text-lg font-extrabold">Report received</p>
+            <p className="text-sm text-muted mt-1">It is now waiting for editorial review.</p>
           </div>
         </div>
       )}
 
       {/* Form */}
-      <div className="flex-1 px-4 py-5 space-y-5">
+      <div className="flex-1 px-5 py-6 space-y-7">
+        <section className="rounded-2xl border border-border bg-card p-4">
+          <div className="flex gap-3"><ShieldCheck className="h-5 w-5 shrink-0 text-brand" /><div><h2 className="text-sm font-bold">Make your report useful</h2><p className="mt-1 text-xs leading-relaxed text-muted">State what happened, where it happened, and what you personally observed. Editors may follow up before publishing.</p></div></div>
+        </section>
+        <div className="flex items-center gap-2 text-xs font-bold text-muted"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand text-white">1</span> Story details <span className="h-px flex-1 bg-border" /><span className="flex h-6 w-6 items-center justify-center rounded-full border border-border">2</span> Evidence</div>
         {/* Headline */}
         <div>
           <label className="text-xs font-bold text-muted mb-1.5 block uppercase tracking-wider">
@@ -155,7 +160,7 @@ export default function UploadPage() {
             type="text"
             value={form.headline}
             onChange={(e) => update("headline", e.target.value)}
-            placeholder="Give a clear, factual headline"
+            placeholder="What happened? Keep it factual."
             maxLength={120}
             className="w-full bg-card border border-border rounded-xl px-3 py-3 text-sm font-semibold outline-none focus:border-brand transition-colors placeholder:text-muted/50"
           />
@@ -170,7 +175,7 @@ export default function UploadPage() {
           <textarea
             value={form.description}
             onChange={(e) => update("description", e.target.value)}
-            placeholder="What happened? Include who, what, when, where..."
+            placeholder="Include what happened, who was involved, when and where. Share only what you can stand behind."
             rows={5}
             maxLength={2000}
             className="w-full bg-card border border-border rounded-xl px-3 py-3 text-sm outline-none focus:border-brand transition-colors placeholder:text-muted/50 resize-none"
@@ -181,7 +186,7 @@ export default function UploadPage() {
         {/* Image Upload (Optional) */}
         <div>
           <label className="text-xs font-bold text-muted mb-1.5 block uppercase tracking-wider">
-            Image <span className="text-muted/60 font-normal">(optional)</span>
+            Evidence <span className="text-muted/60 font-normal">(optional)</span>
           </label>
           <input
             ref={fileRef}
@@ -215,8 +220,8 @@ export default function UploadPage() {
               <div className="w-12 h-12 rounded-full bg-card border border-border flex items-center justify-center">
                 <ImageIcon className="w-5 h-5 text-muted" />
               </div>
-              <p className="text-xs font-semibold text-muted">Tap to add a photo</p>
-              <p className="text-[10px] text-muted/60">JPG, PNG up to 10MB</p>
+              <p className="text-xs font-semibold text-muted">Add a photo from the scene</p>
+              <p className="text-[10px] text-muted/60">JPG or PNG, up to 10MB. Add only media you may share.</p>
             </button>
           )}
         </div>
@@ -238,7 +243,7 @@ export default function UploadPage() {
         {/* Tags */}
         <div>
           <label className="text-xs font-bold text-muted mb-2 block uppercase tracking-wider">
-            Tags
+            Classification
           </label>
 
           {/* Selected Tags */}
@@ -334,10 +339,11 @@ export default function UploadPage() {
           ) : (
             <>
               <Send className="w-4 h-4" />
-              Submit Report
+              Send to editorial review
             </>
           )}
         </button>
+        <p className="flex items-center justify-center gap-1 text-center text-[11px] leading-relaxed text-muted"><MapPin className="h-3 w-3" /> Add the location in your description. Location sharing is not active in this static prototype.</p>
       </div>
     </div>
   );
