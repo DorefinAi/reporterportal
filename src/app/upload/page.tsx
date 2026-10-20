@@ -36,10 +36,12 @@ const emptyForm: FormData = {
 };
 
 export default function UploadPage() {
-  const { addReport } = useApp();
+  const { submitReport, live } = useApp();
   const [form, setForm] = useState<FormData>(emptyForm);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState("");
   const [customTag, setCustomTag] = useState("");
   const [showCustomInput, setShowCustomInput] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -92,27 +94,29 @@ export default function UploadPage() {
     if (!form.headline.trim() || !form.description.trim()) return;
 
     setSubmitting(true);
-
-    // Dummy submit — simulate network delay
-    await new Promise((r) => setTimeout(r, 1200));
-
-    // Save to context + localStorage
-    addReport({
-      headline: form.headline,
-      description: form.description,
-      image: form.imagePreview || null,
-      comments: form.comments,
-      tags: form.tags,
-      status: "submitted",
-    });
+    setError("");
+    try {
+      await submitReport(
+        { headline: form.headline, description: form.description, comments: form.comments, tags: form.tags, file: form.image, preview: form.imagePreview || null },
+        setProgress
+      );
+    } catch (err) {
+      // The form stays filled in, so nothing typed is lost
+      setError(err instanceof Error ? err.message : "Could not send the report. Try again.");
+      setSubmitting(false);
+      setProgress(null);
+      return;
+    }
 
     setSubmitting(false);
+    setProgress(null);
     setSubmitted(true);
 
     // Reset form after brief success flash
     setTimeout(() => {
       setSubmitted(false);
-      if (form.imagePreview) URL.revokeObjectURL(form.imagePreview);
+      // With the backend the photo stays on show in the report list for this session
+      if (form.imagePreview && !live) URL.revokeObjectURL(form.imagePreview);
       setForm(emptyForm);
       setCustomTag("");
       setShowCustomInput(false);
@@ -321,6 +325,12 @@ export default function UploadPage() {
           )}
         </div>
 
+        {error && (
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-medium text-red-800">
+            {error}
+          </p>
+        )}
+
         {/* Submit Button */}
         <button
           onClick={handleSubmit}
@@ -334,7 +344,7 @@ export default function UploadPage() {
           {submitting ? (
             <>
               <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              Submitting...
+              {progress !== null && progress < 100 ? `Uploading photo ${progress}%` : "Submitting..."}
             </>
           ) : (
             <>
@@ -343,7 +353,7 @@ export default function UploadPage() {
             </>
           )}
         </button>
-        <p className="flex items-center justify-center gap-1 text-center text-[11px] leading-relaxed text-muted"><MapPin className="h-3 w-3" /> Add the location in your description. Location sharing is not active in this static prototype.</p>
+        <p className="flex items-center justify-center gap-1 text-center text-[11px] leading-relaxed text-muted"><MapPin className="h-3 w-3" /> Add the location in your description.</p>
       </div>
     </div>
   );

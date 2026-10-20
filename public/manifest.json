@@ -1,7 +1,7 @@
 {
-  "name": "NewsReport - Citizen News",
-  "short_name": "NewsReport",
-  "description": "Report news from where you are",
+  "name": "Sutrajan - Reporter App",
+  "short_name": "Sutrajan",
+  "description": "Reporter app for 1st India News: file stories and photos for the assignment desk.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#ffffff",

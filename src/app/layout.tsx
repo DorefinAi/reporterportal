@@ -9,13 +9,13 @@ const geistSans = Geist({
 });
 
 export const metadata: Metadata = {
-  title: "NewsReport - Citizen News",
-  description: "Report news from where you are",
+  title: "Sutrajan - Reporter App",
+  description: "Reporter app for 1st India News: file stories and photos for the assignment desk.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "NewsReport",
+    title: "Sutrajan",
   },
 };
 

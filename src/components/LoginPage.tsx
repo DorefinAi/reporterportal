@@ -4,10 +4,13 @@ import { useState } from "react";
 import { Zap, Eye, EyeOff, ArrowRight } from "lucide-react";
 
 interface LoginPageProps {
-  onLogin: () => void;
+  /** Throws with the message to show */
+  onLogin: (username: string, password: string) => Promise<void>;
+  /** Signing in to the real newsroom backend: username login, no guest access */
+  live: boolean;
 }
 
-export default function LoginPage({ onLogin }: LoginPageProps) {
+export default function LoginPage({ onLogin, live }: LoginPageProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -21,16 +24,12 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
       return;
     }
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 1000));
-
-    if (password.length < 3) {
-      setError("Invalid credentials");
+    try {
+      await onLogin(email.trim(), password);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not sign in.");
       setLoading(false);
-      return;
     }
-
-    setLoading(false);
-    onLogin();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -45,8 +44,8 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
           <div className="w-14 h-14 rounded-2xl bg-black flex items-center justify-center shadow-lg mb-4">
             <Zap className="w-7 h-7 text-white" fill="white" />
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight">NewsReport</h1>
-          <p className="text-sm text-gray-400 mt-1">Citizen Reporter Portal</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">Sutrajan</h1>
+          <p className="text-sm text-gray-400 mt-1">Reporter app · 1st India News</p>
         </div>
 
         {/* Form */}
@@ -59,14 +58,15 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
 
           <div>
             <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1.5 block">
-              Email or Phone
+              {live ? "Username" : "Email or Phone"}
             </label>
             <input
               type="text"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="reporter@newsreport.com"
+              placeholder={live ? "Your newsroom username" : "reporter@example.com"}
+              autoComplete="username"
               className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-3 text-sm font-medium outline-none focus:border-black focus:ring-2 focus:ring-black/5 transition-all placeholder:text-gray-400"
             />
           </div>
@@ -82,6 +82,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
                 onChange={(e) => setPassword(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Enter your password"
+                autoComplete="current-password"
                 className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-3 pr-11 text-sm font-medium outline-none focus:border-black focus:ring-2 focus:ring-black/5 transition-all placeholder:text-gray-400"
               />
               <button
@@ -94,6 +95,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
             </div>
           </div>
 
+          {!live && (
           <div className="flex items-center justify-between pt-1">
             <label className="flex items-center gap-2 cursor-pointer">
               <input type="checkbox" defaultChecked className="w-4 h-4 rounded border-gray-300 text-black focus:ring-black" />
@@ -103,6 +105,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
               Forgot password?
             </button>
           </div>
+          )}
 
           {/* Login Button */}
           <button
@@ -127,6 +130,8 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
             )}
           </button>
 
+          {!live && (
+          <>
           {/* Divider */}
           <div className="flex items-center gap-3 py-2">
             <div className="flex-1 h-px bg-gray-200" />
@@ -141,16 +146,22 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
           >
             Continue as Guest
           </button>
+          </>
+          )}
         </div>
       </div>
 
       {/* Footer */}
       <div className="pb-8 text-center">
-        <p className="text-[11px] text-gray-400">
-          Don&apos;t have an account?{" "}
-          <button className="font-semibold text-black press-effect">Sign up</button>
-        </p>
-        <p className="text-[10px] text-gray-300 mt-3">NewsReport v1.0.0</p>
+        {live ? (
+          <p className="text-[11px] text-gray-400">No login yet? Ask the assignment desk to set you up.</p>
+        ) : (
+          <p className="text-[11px] text-gray-400">
+            Don&apos;t have an account?{" "}
+            <button className="font-semibold text-black press-effect">Sign up</button>
+          </p>
+        )}
+        <p className="text-[10px] text-gray-300 mt-3">Sutrajan v1.0.0</p>
       </div>
     </div>
   );
