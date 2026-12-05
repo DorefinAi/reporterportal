@@ -1,10 +1,10 @@
 {
   "name": "Sutrajan - Reporter App",
   "short_name": "Sutrajan",
-  "description": "Reporter app for 1st India News: file stories and photos for the assignment desk.",
+  "description": "Reporter portal for 1st India News: send story text to the office and get the slug for FTP.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#dc2626",
+  "background_color": "#f8f5ef",
+  "theme_color": "#192b45",
   "orientation": "portrait"
 }

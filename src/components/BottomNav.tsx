@@ -2,68 +2,38 @@
 
 import { usePathname } from "next/navigation";
 import Link from "next/link";
-import { FileText, Plus, User, type LucideIcon } from "lucide-react";
+import { ListChecks, Plus, User, type LucideIcon } from "lucide-react";
 
-interface Tab {
-  href: string;
-  label: string;
-  icon?: LucideIcon;
-  accent?: boolean;
-}
-
-const tabs: Tab[] = [
-  { href: "/", label: "Reports", icon: FileText },
-  { href: "/upload", label: "Submit", accent: true },
+const tabs: { href: string; label: string; icon: LucideIcon }[] = [
+  { href: "/", label: "My stories", icon: ListChecks },
   { href: "/profile", label: "Profile", icon: User },
 ];
 
 export default function BottomNav() {
   const pathname = usePathname();
+  const sendActive = pathname === "/upload";
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50">
-      {/* Semi-circle button sitting above the nav */}
-      <div className="flex justify-center -mb-6 relative z-10">
-        <Link href="/upload" className="press-effect">
-          <div className="w-14 h-14 rounded-full bg-brand flex items-center justify-center shadow-xl shadow-black/20 border-4 border-background">
-            <Plus className="w-6 h-6 text-white" strokeWidth={3} />
-          </div>
+      {/* The Send button sits in a notch above the bar */}
+      <div className="relative z-10 -mb-6 flex justify-center">
+        <Link href="/upload" aria-label="Send a story" aria-current={sendActive ? "page" : undefined} className="press-effect rounded-full">
+          <span className={`flex h-14 w-14 items-center justify-center rounded-full border-4 border-background shadow-xl shadow-black/20 ${sendActive ? "bg-signal" : "bg-brand"}`}>
+            <Plus className="h-6 w-6 text-white" strokeWidth={3} aria-hidden="true" />
+          </span>
         </Link>
       </div>
 
-      {/* Nav bar */}
-      <nav
-        className="bg-card/95 backdrop-blur-lg border-t border-border relative"
-        style={{ paddingBottom: "var(--safe-bottom)" }}
-      >
-        {/* Notch cutout behind the button */}
-        <div className="absolute -top-6 left-1/2 -translate-x-1/2 w-20 h-6 bg-card/95 backdrop-blur-lg rounded-t-3xl" />
-
-        <div className="flex items-center justify-around max-w-lg mx-auto h-16 pt-1">
-          {tabs.map((tab) => {
-            if (tab.accent) return null;
-            const active = pathname === tab.href;
-            const Icon = tab.icon!;
-
+      <nav aria-label="Main" className="relative border-t border-border bg-card/95 backdrop-blur-lg" style={{ paddingBottom: "var(--safe-bottom)" }}>
+        <div className="absolute -top-6 left-1/2 h-6 w-20 -translate-x-1/2 rounded-t-3xl bg-card/95 backdrop-blur-lg" aria-hidden="true" />
+        <div className="mx-auto flex h-16 max-w-lg items-center justify-around pt-1">
+          {tabs.map(({ href, label, icon: Icon }) => {
+            const active = pathname === href;
             return (
-              <Link
-                key={tab.href}
-                href={tab.href}
-                className="flex flex-col items-center justify-center py-1 press-effect min-w-[56px]"
-              >
-                <Icon
-                  className={`w-6 h-6 transition-colors ${
-                    active ? "text-brand" : "text-gray-400"
-                  }`}
-                  strokeWidth={active ? 2.5 : 2}
-                />
-                <span
-                  className={`text-[10px] mt-0.5 transition-colors ${
-                    active ? "text-brand font-semibold" : "text-gray-400"
-                  }`}
-                >
-                  {tab.label}
-                </span>
+              <Link key={href} href={href} aria-current={active ? "page" : undefined}
+                className="flex min-h-12 min-w-[72px] flex-col items-center justify-center py-1 press-effect">
+                <Icon className={`h-6 w-6 transition-colors ${active ? "text-brand" : "text-muted"}`} strokeWidth={active ? 2.5 : 2} aria-hidden="true" />
+                <span className={`mt-0.5 text-[11px] transition-colors ${active ? "font-semibold text-brand" : "text-muted"}`}>{label}</span>
               </Link>
             );
           })}

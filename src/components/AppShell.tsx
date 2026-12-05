@@ -1,236 +1,482 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import BottomNav from "@/components/BottomNav";
 import LoginPage from "@/components/LoginPage";
-import { api, API_URL, apiEnabled, ApiMe, ApiReport, setCsrf, uploadFile } from "@/lib/api";
+import { forgetSavedSession, portalMode, supabase, supabaseEnabled, timeoutSignal } from "@/lib/supabase";
+import {
+  type Draft,
+  type ReporterProfile,
+  type Submission,
+  LIMITS,
+  NOT_SET_UP,
+  SUBMISSION_COLUMNS,
+  loginEmail,
+  normaliseUsername,
+  readStore,
+  removeStore,
+  writeStore,
+} from "@/lib/portal";
 
-export interface Report {
-  id: string;
-  headline: string;
-  description: string;
-  image: string | null;
-  comments: string;
-  tags: string[];
-  timestamp: string;
-  status: "draft" | "submitted" | "reviewing" | "published" | "rejected";
-}
-
-/** What the upload form sends */
-export interface NewReport {
-  headline: string;
-  description: string;
-  comments: string;
-  tags: string[];
-  file: File | null;
-  /** Object URL of the photo, shown in the list while this session lasts */
-  preview: string | null;
-}
-
-export interface Profile {
-  name: string;
-  place: string;
+interface StoriesState {
+  loading: boolean;
+  /** Set when the last refresh failed; the list keeps what it had */
+  error: string | null;
+  updatedAt: number | null;
 }
 
 interface AppContextType {
-  loggedIn: boolean;
-  /** Throws with a message to show ("Wrong username or password.") */
-  login: (username: string, password: string) => Promise<void>;
-  logout: () => void;
-  reports: Report[];
-  /** Throws with a message to show; onProgress gets the upload percentage */
-  submitReport: (r: NewReport, onProgress: (percent: number) => void) => Promise<void>;
-  profile: Profile | null;
-  /** True when reports go to the real newsroom backend */
+  /** True when stories go to Supabase, false on the demo data (development only) */
   live: boolean;
+  userId: string;
+  profile: ReporterProfile;
+  stories: Submission[];
+  storiesState: StoriesState;
+  refresh: () => Promise<void>;
+  /** Resolves once the story is stored (or was already stored); throws with a message to show */
+  sendStory: (d: Draft) => Promise<void>;
+  /** Throws with a message to show */
+  changePassword: (password: string) => Promise<void>;
+  logout: () => Promise<void>;
 }
 
-const AppContext = createContext<AppContextType>({
-  loggedIn: false,
-  login: async () => {},
-  logout: () => {},
-  reports: [],
-  submitReport: async () => {},
-  profile: null,
-  live: false,
-});
+const AppContext = createContext<AppContextType | null>(null);
 
-export const useApp = () => useContext(AppContext);
+export function useApp(): AppContextType {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp outside AppShell");
+  return ctx;
+}
 
-const DEMO_PROFILE: Profile = { name: "John Doe", place: "Delhi NCR" };
+const REFRESH_MS = 20_000;
+/** A refresh older than this is treated as dead, so one hung request can never stop the list updating. */
+const STUCK_MS = 20_000;
+const NO_CONNECTION = "No connection. Check your network.";
+const EMPTY_STORIES: StoriesState = { loading: true, error: null, updatedAt: null };
 
-const DEMO_REPORTS: Report[] = [
-  {
-    id: "1",
-    headline: "NEET Protest Escalates Outside Parliament, Police Deployed",
-    description: "Thousands of students gathered outside Parliament House demanding reforms to the NEET examination system. Police barricades were set up along the main approach road. Protest leaders claim over 15,000 participants from 12 states.",
-    image: "https://images.unsplash.com/photo-1529107386315-e1a2ed48a620?w=600&h=400&fit=crop",
-    comments: "Editor note: get official police statement",
-    tags: ["NEET Protest", "Politics", "Breaking News"],
-    timestamp: new Date(Date.now() - 120000).toISOString(),
-    status: "reviewing",
-  },
-  {
-    id: "2",
-    headline: "Massive Waterlogging in South Delhi After Overnight Rain",
-    description: "Multiple areas in South Delhi including Saket, Malviya Nagar, and Hauz Khas are severely waterlogged after 120mm of rainfall overnight. Traffic at standstill on main roads. Municipal teams dispatched.",
-    image: null,
-    comments: "",
-    tags: ["Local", "Breaking News"],
-    timestamp: new Date(Date.now() - 1080000).toISOString(),
-    status: "submitted",
-  },
-  {
-    id: "3",
-    headline: "State Education Minister Announces Free Coaching for NEET Aspirants",
-    description: "In response to ongoing protests, the state education minister announced a government-funded free coaching program for 50,000 NEET aspirants from economically weaker backgrounds. Funding of ₹200 crore allocated.",
-    image: "https://images.unsplash.com/photo-1517457373958-b7bdd4587205?w=600&h=400&fit=crop",
-    comments: "Verified with minister’s press office",
-    tags: ["NEET Protest", "Education", "Politics"],
-    timestamp: new Date(Date.now() - 3600000).toISOString(),
-    status: "published",
-  },
-  {
-    id: "4",
-    headline: "Wildfire Expands in Ventury County, 200 Homes Evacuated",
-    description: "Firefighters are battling a rapidly spreading wildfire in Ventura County. Over 200 homes have been evacuated as containment remains at 15%. Governor has declared a state of emergency.",
-    image: "https://images.unsplash.com/photo-1473448912268-2022ce9509d8?w=600&h=400&fit=crop",
-    comments: "Check with county fire dept for latest numbers",
-    tags: ["Environment", "Breaking News"],
-    timestamp: new Date(Date.now() - 7200000).toISOString(),
-    status: "reviewing",
-  },
-];
+// ---------- error wording ----------
 
-// Photos picked in this session, by report id: the backend does not send pictures back to the portal
-const previews = new Map<string, string>();
+type ErrLike = { message?: string; name?: string; code?: string; status?: number } | null | undefined;
 
-function toReport(r: ApiReport): Report {
-  return { id: r.id, headline: r.headline, description: r.body ?? "", image: previews.get(r.id) ?? null, comments: "", tags: r.tags, timestamp: r.received_at, status: r.status };
+function isNetworkError(err: ErrLike): boolean {
+  if (!err) return false;
+  const msg = (err.message ?? "").toLowerCase();
+  return (
+    err.name === "AuthRetryableFetchError" ||
+    err.name === "AbortError" ||
+    err.name === "TimeoutError" ||
+    msg.includes("abort") ||
+    msg.includes("timed out") ||
+    msg.includes("failed to fetch") ||
+    msg.includes("networkerror") ||
+    msg.includes("network request failed") ||
+    msg.includes("load failed") ||
+    (typeof navigator !== "undefined" && navigator.onLine === false)
+  );
+}
+
+// ---------- live (Supabase) ----------
+
+const profileKey = (userId: string) => `portal_profile_v1:${userId}`;
+
+type ProfileResult = { kind: "ok"; profile: ReporterProfile } | { kind: "not_set_up" } | { kind: "offline" };
+
+/**
+ * The reporter's row. Only a missing row, an inactive row or a definite permission error mean "not set up";
+ * anything passing (network, timeout, 5xx, 429, a token being renewed) is "offline" and keeps the session,
+ * using the copy this phone saved last time when there is one.
+ */
+async function fetchProfile(userId: string): Promise<ProfileResult> {
+  let result;
+  try {
+    result = await supabase()
+      .from("portal_reporters")
+      .select("username,name,name_hi,district,ftp_folder,active")
+      .eq("user_id", userId)
+      .abortSignal(timeoutSignal())
+      .maybeSingle<ReporterProfile>();
+  } catch {
+    result = null;
+  }
+  const offline = (): ProfileResult => {
+    const cached = readStore<ReporterProfile>(profileKey(userId));
+    return cached && cached.active ? { kind: "ok", profile: cached } : { kind: "offline" };
+  };
+  if (!result) return offline();
+  const { data, error, status } = result;
+  if (error) {
+    const denied = error.code === "42501" || status === 403;
+    return denied ? { kind: "not_set_up" } : offline();
+  }
+  if (!data || !data.active) {
+    removeStore(profileKey(userId));
+    return { kind: "not_set_up" };
+  }
+  writeStore(profileKey(userId), data);
+  return { kind: "ok", profile: data };
+}
+
+/** Always ends signed out on this phone, whatever the server or the network does. */
+async function signOutHere(): Promise<void> {
+  const sb = supabase();
+  try {
+    const { error } = await sb.auth.signOut();
+    if (!error) return;
+  } catch {
+    // fall through to the local sign-out
+  }
+  try {
+    const { error } = await sb.auth.signOut({ scope: "local" });
+    if (!error) return;
+  } catch {
+    // fall through
+  }
+  forgetSavedSession();
+}
+
+// ---------- demo ----------
+
+const DEMO_AUTH = "portal_demo_auth_v1";
+const DEMO_STORIES = "portal_demo_stories_v1";
+const DEMO_USER = "demo";
+const DEMO_PROFILE: ReporterProfile = {
+  username: "KAMALKANT",
+  name: "Kamal Kant",
+  name_hi: "कमल कांत",
+  district: "Jaipur",
+  ftp_folder: "JAIPUR",
+  active: true,
+};
+
+function minutesAgo(m: number) {
+  return new Date(Date.now() - m * 60_000).toISOString();
+}
+
+function demoSeed(): Submission[] {
+  const base = { story_type: null, urgent: false, status_note: null, slug: null, ftp_folder: null, status_at: null };
+  return [
+    { ...base, id: "seed-1", client_id: "seed-1", headline: "जयपुर: एसएमएस अस्पताल में ऑक्सीजन प्लांट का उद्घाटन", story_type: "AVB", created_at: minutesAgo(2), status: "sent" },
+    { ...base, id: "seed-2", client_id: "seed-2", headline: "Jaipur: tanker overturns on Ajmer road, traffic diverted", story_type: "AV", urgent: true, created_at: minutesAgo(35), status: "with_desk", slug: "JAIPUR_TANKER_OVERTURN_AV_KAMALKANT", ftp_folder: "JAIPUR" },
+    { ...base, id: "seed-3", client_id: "seed-3", headline: "चौमूं: किसानों का धरना तीसरे दिन भी जारी", story_type: "PKG", created_at: minutesAgo(190), status: "sent_back", status_note: "किसान नेता की बाइट भेजें", slug: "CHOMU_KISAN_DHARNA_PKG_KAMALKANT", ftp_folder: "JAIPUR" },
+    { ...base, id: "seed-4", client_id: "seed-4", headline: "Sanganer: new flyover opens for traffic", story_type: "WT", created_at: minutesAgo(1500), status: "approved", slug: "SANGANER_FLYOVER_WT_KAMALKANT", ftp_folder: "JAIPUR" },
+    { ...base, id: "seed-5", client_id: "seed-5", headline: "Ward meeting on water supply", story_type: "BRIEF", created_at: minutesAgo(2900), status: "rejected", status_note: "routine event" },
+  ];
+}
+
+/** The demo "office": a story sent more than 30 s ago gets its slug, as the real office would in about a minute. */
+function demoOffice(list: Submission[]): Submission[] {
+  return list.map((s) => {
+    if (s.status !== "sent" || Date.now() - new Date(s.created_at).getTime() < 30_000 || s.id.startsWith("seed-")) return s;
+    const words = (s.headline.match(/[A-Za-z0-9]+/g) ?? ["STORY"]).slice(0, 3).join("_").toUpperCase();
+    return { ...s, status: "with_desk", slug: `JAIPUR_${words}_${s.story_type || "AV"}_${DEMO_PROFILE.username}`, ftp_folder: DEMO_PROFILE.ftp_folder, status_at: new Date().toISOString() };
+  });
+}
+
+function demoLoad(): Submission[] {
+  const stored = readStore<Submission[]>(DEMO_STORIES);
+  return Array.isArray(stored) ? stored : demoSeed();
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- the shell ----------
+
+type Phase =
+  | { name: "checking" }
+  | { name: "signed_out"; notice?: string }
+  | { name: "offline" }
+  | { name: "ready"; userId: string; profile: ReporterProfile };
+
+/** A production build without its Supabase settings: refuse to run rather than fake sending. */
+function NotConfigured() {
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background px-4 text-center">
+      <h1 className="text-xl font-black text-brand">This portal is not configured. Call the desk.</h1>
+      <p className="max-w-xs text-sm text-muted">Stories cannot be sent from this page. Nothing you type here would reach the office.</p>
+    </main>
+  );
 }
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [checking, setChecking] = useState(true);
-  const [reports, setReports] = useState<Report[]>([]);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  if (portalMode === "unconfigured") return <NotConfigured />;
+  return <Shell>{children}</Shell>;
+}
 
-  const loadReports = useCallback(async () => {
-    const { items } = await api<{ items: ApiReport[] }>("/reporter/items");
-    setReports(items.map(toReport));
+function Shell({ children }: { children: React.ReactNode }) {
+  const [phase, setPhase] = useState<Phase>({ name: "checking" });
+  const [stories, setStories] = useState<Submission[]>([]);
+  const [storiesState, setStoriesState] = useState<StoriesState>(EMPTY_STORIES);
+  /** The user the screen belongs to; results for anyone else are dropped. */
+  const currentUser = useRef<string | null>(null);
+  /** The refresh in flight, if any (self-heals after STUCK_MS). */
+  const inFlight = useRef<{ user: string; startedAt: number } | null>(null);
+  /** Bumped on every sign-in attempt, so only the latest one may change the screen. */
+  const authGen = useRef(0);
+  /** Set while login() runs, so its own SIGNED_IN event is not handled twice. */
+  const loggingIn = useRef(false);
+
+  /** Every change of who is on screen goes through here: it resets the list and the refresh guard. */
+  const enter = useCallback((next: Phase) => {
+    const nextUser = next.name === "ready" ? next.userId : null;
+    if (nextUser !== currentUser.current) {
+      currentUser.current = nextUser;
+      inFlight.current = null;
+      setStories([]);
+      setStoriesState(EMPTY_STORIES);
+    }
+    setPhase(next);
   }, []);
 
-  /** A signed-in backend session: only reporter logins can use the portal. */
-  const accept = useCallback(
-    async (me: ApiMe) => {
-      if (!me.reporter) throw new Error("This login is not linked to a reporter. Ask the desk to set you up.");
-      setCsrf(me.csrf_token);
-      setProfile({ name: me.reporter.name, place: me.reporter.district ?? me.reporter.city_code });
-      await loadReports();
-      setLoggedIn(true);
+  const signedInAs = useCallback(
+    async (userId: string) => {
+      const gen = ++authGen.current;
+      const result = await fetchProfile(userId);
+      if (gen !== authGen.current) return;
+      if (result.kind === "ok") enter({ name: "ready", userId, profile: result.profile });
+      else if (result.kind === "offline") enter({ name: "offline" });
+      else {
+        await signOutHere();
+        if (gen === authGen.current) enter({ name: "signed_out", notice: NOT_SET_UP });
+      }
     },
-    [loadReports]
+    [enter]
   );
 
-  // Restore the session: the backend's cookie, or the demo flag in this browser
-  useEffect(() => {
-    if (apiEnabled) {
-      api<ApiMe>("/me")
-        .then(accept)
-        .catch(() => undefined)
-        .finally(() => setChecking(false));
+  /** Restore the session kept by Supabase (or the demo flag). Also the "Try again" of the offline screen. */
+  const boot = useCallback(async () => {
+    if (!supabaseEnabled) {
+      enter(readStore<boolean>(DEMO_AUTH) === true ? { name: "ready", userId: DEMO_USER, profile: DEMO_PROFILE } : { name: "signed_out" });
       return;
     }
-    const restore = window.setTimeout(() => {
-      if (localStorage.getItem("newsreport_auth") === "true") setLoggedIn(true);
-      const stored = localStorage.getItem("newsreport_reports");
-      if (stored) {
-        try {
-          setReports(JSON.parse(stored));
-        } catch {}
-      } else {
-        localStorage.setItem("newsreport_reports", JSON.stringify(DEMO_REPORTS));
-        setReports(DEMO_REPORTS);
-      }
-      setProfile(DEMO_PROFILE);
-      setChecking(false);
-    }, 0);
-    return () => window.clearTimeout(restore);
-  }, [accept]);
+    try {
+      const { data } = await supabase().auth.getSession();
+      const user = data.session?.user;
+      if (user) await signedInAs(user.id);
+      else enter({ name: "signed_out" });
+    } catch {
+      enter({ name: "offline" });
+    }
+  }, [enter, signedInAs]);
 
-  // Live status: the desk approving or rejecting a report updates it here
   useEffect(() => {
-    if (!apiEnabled || !loggedIn) return;
-    const events = new EventSource(`${API_URL}/events?app=reporter`, { withCredentials: true });
-    const reload = () => loadReports().catch(() => undefined);
-    events.addEventListener("report.status", reload);
-    return () => events.close();
-  }, [loggedIn, loadReports]);
+    const t = window.setTimeout(() => void boot(), 0);
+    if (!supabaseEnabled) return () => window.clearTimeout(t);
+    // Another tab signed out or in as someone else, or the session could not be renewed.
+    // No awaits in here (supabase-js rule): the work is scheduled outside the callback.
+    const { data: sub } = supabase().auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") {
+        authGen.current++;
+        window.setTimeout(() => enter({ name: "signed_out" }), 0);
+      } else if (event === "SIGNED_IN" && session && !loggingIn.current && session.user.id !== currentUser.current) {
+        const id = session.user.id;
+        window.setTimeout(() => void signedInAs(id), 0);
+      }
+    });
+    return () => {
+      window.clearTimeout(t);
+      sub.subscription.unsubscribe();
+    };
+  }, [boot, enter, signedInAs]);
+
+  const userId = phase.name === "ready" ? phase.userId : null;
+
+  const refresh = useCallback(async () => {
+    if (!userId) return;
+    const busy = inFlight.current;
+    if (busy && busy.user === userId && Date.now() - busy.startedAt < STUCK_MS) return;
+    const token = { user: userId, startedAt: Date.now() };
+    inFlight.current = token;
+    const mine = () => currentUser.current === userId;
+    try {
+      if (!supabaseEnabled) {
+        const list = demoOffice(demoLoad());
+        writeStore(DEMO_STORIES, list);
+        if (!mine()) return;
+        setStories(list);
+        setStoriesState({ loading: false, error: null, updatedAt: Date.now() });
+        return;
+      }
+      // Row-level security limits this to the reporter's own stories.
+      const { data, error } = await supabase()
+        .from("submissions")
+        .select(SUBMISSION_COLUMNS)
+        .order("created_at", { ascending: false })
+        .limit(50)
+        .abortSignal(timeoutSignal());
+      if (!mine()) return;
+      if (error) {
+        setStoriesState((s) => ({ ...s, loading: false, error: isNetworkError(error) ? NO_CONNECTION : "Could not load your stories." }));
+        return;
+      }
+      setStories((data ?? []) as Submission[]);
+      setStoriesState({ loading: false, error: null, updatedAt: Date.now() });
+    } catch {
+      if (mine()) setStoriesState((s) => ({ ...s, loading: false, error: NO_CONNECTION }));
+    } finally {
+      if (inFlight.current === token) inFlight.current = null;
+    }
+  }, [userId]);
+
+  // Keep the list fresh: every 20 s while the page is on screen, and whenever it comes back.
+  useEffect(() => {
+    if (!userId) return;
+    const first = window.setTimeout(() => void refresh(), 0);
+    const tick = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, REFRESH_MS);
+    const onShow = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    window.addEventListener("focus", onShow);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(tick);
+      window.removeEventListener("focus", onShow);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [userId, refresh]);
 
   const login = useCallback(
-    async (username: string, password: string) => {
-      if (apiEnabled) {
-        await accept(await api<ApiMe>("/auth/login", { method: "POST", body: { username, password } }));
+    async (rawUsername: string, password: string) => {
+      const username = normaliseUsername(rawUsername);
+      if (!username) throw new Error("Usernames are letters, numbers and _ only, like KAMALKANT.");
+      if (!supabaseEnabled) {
+        await wait(700);
+        if (password.length < 3) throw new Error("Wrong username or password.");
+        writeStore(DEMO_AUTH, true);
+        enter({ name: "ready", userId: DEMO_USER, profile: DEMO_PROFILE });
         return;
       }
-      // Demo: any password of three or more characters
-      await new Promise((r) => setTimeout(r, 1000));
-      if (password.length < 3) throw new Error("Invalid credentials");
-      localStorage.setItem("newsreport_auth", "true");
-      setLoggedIn(true);
+      loggingIn.current = true;
+      try {
+        const gen = ++authGen.current;
+        const { data, error } = await supabase().auth.signInWithPassword({ email: loginEmail(username), password });
+        if (error || !data.user) {
+          if (isNetworkError(error)) throw new Error(NO_CONNECTION);
+          if (error?.status === 429) throw new Error("Too many tries. Wait a few minutes, then try again.");
+          if (error && error.status !== undefined && error.status >= 500) throw new Error("The server is not answering. Try again in a minute.");
+          throw new Error("Wrong username or password.");
+        }
+        const result = await fetchProfile(data.user.id);
+        if (gen !== authGen.current) return;
+        if (result.kind === "ok") enter({ name: "ready", userId: data.user.id, profile: result.profile });
+        // Signed in but the profile could not be read just now: keep the session, offer "Try again".
+        else if (result.kind === "offline") enter({ name: "offline" });
+        else {
+          await signOutHere();
+          throw new Error(NOT_SET_UP);
+        }
+      } finally {
+        loggingIn.current = false;
+      }
     },
-    [accept]
+    [enter]
   );
 
-  const logout = useCallback(() => {
-    if (apiEnabled) api("/auth/logout", { method: "POST" }).catch(() => undefined);
-    else localStorage.removeItem("newsreport_auth");
-    setLoggedIn(false);
-    setReports([]);
+  const logout = useCallback(async () => {
+    authGen.current++;
+    if (supabaseEnabled) await signOutHere();
+    else removeStore(DEMO_AUTH);
+    enter({ name: "signed_out" });
+  }, [enter]);
+
+  const sendStory = useCallback(
+    async (d: Draft) => {
+      const row = {
+        client_id: d.client_id,
+        headline: d.headline.trim(),
+        body: d.body.trim(),
+        slug_subject: d.slug_subject.trim() || null,
+        story_type: d.story_type || null,
+        notes: d.notes.trim() || null,
+        urgent: d.urgent,
+      };
+      if (!supabaseEnabled) {
+        await wait(1200);
+        const list = demoLoad();
+        if (!list.some((s) => s.client_id === row.client_id)) {
+          const now = new Date().toISOString();
+          const story: Submission = { id: row.client_id, client_id: row.client_id, headline: row.headline, story_type: row.story_type, urgent: row.urgent, created_at: now, status: "sent", status_note: null, slug: null, ftp_folder: null, status_at: null };
+          writeStore(DEMO_STORIES, [story, ...list]);
+        }
+        await refresh();
+        return;
+      }
+      // Only the text columns: user_id comes from the login (auth.uid()), the rest is the office's.
+      // A long timeout so slow networks can finish; a retry after it is safe (same client_id).
+      const { error } = await supabase().from("submissions").insert(row).abortSignal(timeoutSignal(45_000));
+      // 23505 on (user_id, client_id): an earlier tap already stored this story.
+      if (error && error.code !== "23505") {
+        if (isNetworkError(error)) throw new Error("No connection, or no answer from the server. Your story is kept on this phone; sending again will not store it twice.");
+        if (error.code === "42501") throw new Error(NOT_SET_UP);
+        if (error.code === "23514")
+          throw new Error(`The headline and story must not be empty. Limits: headline ${LIMITS.headline}, story ${LIMITS.body}, slug keywords ${LIMITS.slugSubject}, notes ${LIMITS.notes} characters.`);
+        throw new Error("The server did not take it. Your story is kept on this phone.");
+      }
+      void refresh();
+    },
+    [refresh]
+  );
+
+  const changePassword = useCallback(async (password: string) => {
+    if (!supabaseEnabled) {
+      await wait(800);
+      return;
+    }
+    const { error } = await supabase().auth.updateUser({ password });
+    if (!error) return;
+    if (isNetworkError(error)) throw new Error(NO_CONNECTION);
+    if (error.code === "same_password") throw new Error("That is your current password. Choose a new one.");
+    if (error.code === "weak_password") throw new Error("That password is too easy to guess. Choose a longer one.");
+    if (error.code === "reauthentication_needed") throw new Error("Sign out, sign in again, then change your password.");
+    throw new Error(error.message || "Could not change the password.");
   }, []);
 
-  const submitReport = useCallback(
-    async (r: NewReport, onProgress: (percent: number) => void) => {
-      if (!apiEnabled) {
-        await new Promise((res) => setTimeout(res, 1200));
-        const report: Report = { headline: r.headline, description: r.description, image: r.preview, comments: r.comments, tags: r.tags, status: "submitted", id: crypto.randomUUID(), timestamp: new Date().toISOString() };
-        setReports((prev) => {
-          const updated = [report, ...prev];
-          localStorage.setItem("newsreport_reports", JSON.stringify(updated));
-          return updated;
-        });
-        return;
-      }
-      // 1. the report and its file list, 2. each file straight to storage, 3. submit
-      const files = r.file ? [{ name: r.file.name, size: r.file.size, content_type: r.file.type || "application/octet-stream" }] : [];
-      const created = await api<{ item: ApiReport; uploads: { upload_url: string }[] }>("/reporter/items", {
-        method: "POST",
-        body: { headline: r.headline, body: r.description, notes: r.comments || undefined, tags: r.tags, files },
-      });
-      if (r.file && created.uploads[0]) await uploadFile(created.uploads[0].upload_url, r.file, onProgress);
-      if (r.preview) previews.set(created.item.id, r.preview);
-      await api(`/reporter/items/${created.item.id}/submit`, { method: "POST" });
-      await loadReports();
-    },
-    [loadReports]
-  );
-
-  if (checking) {
+  if (phase.name === "checking") {
     return (
-      <div className="min-h-dvh bg-white flex items-center justify-center">
-        <div className="w-10 h-10 border-[3px] border-gray-200 border-t-black rounded-full animate-spin" />
+      <div className="flex min-h-dvh items-center justify-center bg-background" role="status" aria-label="Loading">
+        <div className="h-10 w-10 animate-spin rounded-full border-[3px] border-border border-t-brand" />
       </div>
     );
   }
 
-  if (!loggedIn) {
-    return <LoginPage onLogin={login} live={apiEnabled} />;
+  if (phase.name === "signed_out") {
+    return <LoginPage key={phase.notice ?? "plain"} onLogin={login} live={supabaseEnabled} notice={phase.notice} />;
   }
 
+  if (phase.name === "offline") {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background px-4 text-center">
+        <h1 className="text-xl font-bold text-brand">No connection</h1>
+        <p className="max-w-xs text-sm text-muted">The portal could not reach the server to check your login. You are still signed in, and your unsent story is still on this phone.</p>
+        <button onClick={() => void boot()} className="min-h-11 rounded-xl bg-brand px-6 text-sm font-bold text-white press-effect">
+          Try again
+        </button>
+        <button onClick={() => void logout()} className="min-h-11 px-4 text-sm font-semibold text-muted underline">
+          Sign out
+        </button>
+      </div>
+    );
+  }
+
+  const value: AppContextType = {
+    live: supabaseEnabled,
+    userId: phase.userId,
+    profile: phase.profile,
+    stories,
+    storiesState,
+    refresh,
+    sendStory,
+    changePassword,
+    logout,
+  };
+
   return (
-    <AppContext.Provider value={{ loggedIn, login, logout, reports, submitReport, profile, live: apiEnabled }}>
-      <div className="mx-auto max-w-lg min-h-dvh relative">
-        <main className="pb-20">{children}</main>
+    <AppContext.Provider value={value}>
+      <div className="relative mx-auto min-h-dvh max-w-lg">
+        {/* Keyed by user: another reporter signing in gets a fresh Send page with their own draft */}
+        <main key={phase.userId} className="pb-28">{children}</main>
         <BottomNav />
       </div>
     </AppContext.Provider>
