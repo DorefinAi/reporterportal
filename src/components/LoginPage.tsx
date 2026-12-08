@@ -52,10 +52,10 @@ export default function LoginPage({ onLogin, live, notice }: LoginPageProps) {
               <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-medium text-red-900">{error}</p>
             )}
             <div>
-              <label htmlFor="username" className="mb-1.5 block text-sm font-bold">Username</label>
+              <label htmlFor="username" className="mb-1.5 block text-sm font-bold">Username or email</label>
               <input id="username" type="text" value={username} onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. KAMALKANT" autoComplete="username" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-                className={`${field} uppercase placeholder:normal-case`} />
+                placeholder="e.g. KAMALKANT or you@example.com" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                className={`${field} placeholder:normal-case`} />
             </div>
             <div>
               <label htmlFor="password" className="mb-1.5 block text-sm font-bold">Password</label>

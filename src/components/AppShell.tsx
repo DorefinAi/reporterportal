@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import BottomNav from "@/components/BottomNav";
 import LoginPage from "@/components/LoginPage";
-import { forgetSavedSession, portalMode, supabase, supabaseEnabled, timeoutSignal } from "@/lib/supabase";
+import { forgetSavedSession, isDemoLogin, portalMode, supabase, supabaseEnabled, timeoutSignal } from "@/lib/supabase";
 import {
   type Draft,
   type ReporterProfile,
@@ -134,6 +134,17 @@ async function signOutHere(): Promise<void> {
   forgetSavedSession();
 }
 
+/** Ends any real Supabase session on this phone without a server call (scope local), so a dummy login cannot leave one behind. */
+async function dropRealSession(): Promise<void> {
+  if (!supabaseEnabled) return;
+  try {
+    await supabase().auth.signOut({ scope: "local" });
+  } catch {
+    // fall through: the saved session is removed below
+  }
+  forgetSavedSession();
+}
+
 // ---------- demo ----------
 
 const DEMO_AUTH = "portal_demo_auth_v1";
@@ -206,6 +217,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [phase, setPhase] = useState<Phase>({ name: "checking" });
   const [stories, setStories] = useState<Submission[]>([]);
   const [storiesState, setStoriesState] = useState<StoriesState>(EMPTY_STORIES);
+  /** The dummy login from the env vars: a local-only session, even when Supabase is configured. */
+  const [demo, setDemo] = useState(false);
+  /** True when nothing may reach Supabase: no settings (development) or the dummy login. */
+  const local = !supabaseEnabled || demo;
   /** The user the screen belongs to; results for anyone else are dropped. */
   const currentUser = useRef<string | null>(null);
   /** The refresh in flight, if any (self-heals after STUCK_MS). */
@@ -244,8 +259,13 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   /** Restore the session kept by Supabase (or the demo flag). Also the "Try again" of the offline screen. */
   const boot = useCallback(async () => {
+    if (readStore<boolean>(DEMO_AUTH) === true) {
+      setDemo(true);
+      enter({ name: "ready", userId: DEMO_USER, profile: DEMO_PROFILE });
+      return;
+    }
     if (!supabaseEnabled) {
-      enter(readStore<boolean>(DEMO_AUTH) === true ? { name: "ready", userId: DEMO_USER, profile: DEMO_PROFILE } : { name: "signed_out" });
+      enter({ name: "signed_out" });
       return;
     }
     try {
@@ -265,6 +285,8 @@ function Shell({ children }: { children: React.ReactNode }) {
     // No awaits in here (supabase-js rule): the work is scheduled outside the callback.
     const { data: sub } = supabase().auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") {
+        // Our own local sign-out when the dummy login starts: the demo session stays.
+        if (readStore<boolean>(DEMO_AUTH) === true) return;
         authGen.current++;
         window.setTimeout(() => enter({ name: "signed_out" }), 0);
       } else if (event === "SIGNED_IN" && session && !loggingIn.current && session.user.id !== currentUser.current) {
@@ -288,7 +310,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     inFlight.current = token;
     const mine = () => currentUser.current === userId;
     try {
-      if (!supabaseEnabled) {
+      if (local) {
         const list = demoOffice(demoLoad());
         writeStore(DEMO_STORIES, list);
         if (!mine()) return;
@@ -315,7 +337,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     } finally {
       if (inFlight.current === token) inFlight.current = null;
     }
-  }, [userId]);
+  }, [userId, local]);
 
   // Keep the list fresh: every 20 s while the page is on screen, and whenever it comes back.
   useEffect(() => {
@@ -339,8 +361,19 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (rawUsername: string, password: string) => {
+      if (isDemoLogin(rawUsername, password)) {
+        authGen.current++;
+        await wait(300);
+        writeStore(DEMO_AUTH, true); // before the local sign-out, so its event is ignored
+        await dropRealSession();
+        setDemo(true);
+        enter({ name: "ready", userId: DEMO_USER, profile: DEMO_PROFILE });
+        return;
+      }
       const username = normaliseUsername(rawUsername);
-      if (!username) throw new Error("Usernames are letters, numbers and _ only, like KAMALKANT.");
+      // An email is taken as typed; a username becomes its login email.
+      const email = rawUsername.includes("@") ? rawUsername.trim().toLowerCase() : username ? loginEmail(username) : null;
+      if (!email) throw new Error("Usernames are letters, numbers and _ only, like KAMALKANT, or type your email.");
       if (!supabaseEnabled) {
         await wait(700);
         if (password.length < 3) throw new Error("Wrong username or password.");
@@ -348,10 +381,13 @@ function Shell({ children }: { children: React.ReactNode }) {
         enter({ name: "ready", userId: DEMO_USER, profile: DEMO_PROFILE });
         return;
       }
+      // A real reporter signing in ends any dummy session on this phone.
+      removeStore(DEMO_AUTH);
+      setDemo(false);
       loggingIn.current = true;
       try {
         const gen = ++authGen.current;
-        const { data, error } = await supabase().auth.signInWithPassword({ email: loginEmail(username), password });
+        const { data, error } = await supabase().auth.signInWithPassword({ email, password });
         if (error || !data.user) {
           if (isNetworkError(error)) throw new Error(NO_CONNECTION);
           if (error?.status === 429) throw new Error("Too many tries. Wait a few minutes, then try again.");
@@ -376,10 +412,12 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     authGen.current++;
-    if (supabaseEnabled) await signOutHere();
-    else removeStore(DEMO_AUTH);
+    if (!local) await signOutHere();
+    if (demo) removeStore(DEMO_STORIES); // the dummy stories go with the dummy login
+    removeStore(DEMO_AUTH);
+    setDemo(false);
     enter({ name: "signed_out" });
-  }, [enter]);
+  }, [enter, local, demo]);
 
   const sendStory = useCallback(
     async (d: Draft) => {
@@ -392,7 +430,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         notes: d.notes.trim() || null,
         urgent: d.urgent,
       };
-      if (!supabaseEnabled) {
+      if (local) {
         await wait(1200);
         const list = demoLoad();
         if (!list.some((s) => s.client_id === row.client_id)) {
@@ -416,11 +454,11 @@ function Shell({ children }: { children: React.ReactNode }) {
       }
       void refresh();
     },
-    [refresh]
+    [refresh, local]
   );
 
   const changePassword = useCallback(async (password: string) => {
-    if (!supabaseEnabled) {
+    if (local) {
       await wait(800);
       return;
     }
@@ -431,7 +469,7 @@ function Shell({ children }: { children: React.ReactNode }) {
     if (error.code === "weak_password") throw new Error("That password is too easy to guess. Choose a longer one.");
     if (error.code === "reauthentication_needed") throw new Error("Sign out, sign in again, then change your password.");
     throw new Error(error.message || "Could not change the password.");
-  }, []);
+  }, [local]);
 
   if (phase.name === "checking") {
     return (
@@ -461,7 +499,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   const value: AppContextType = {
-    live: supabaseEnabled,
+    live: !local,
     userId: phase.userId,
     profile: phase.profile,
     stories,
