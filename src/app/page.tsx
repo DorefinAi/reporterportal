@@ -10,7 +10,7 @@ import StoryList from "@/components/StoryList";
 export default function MyStoriesPage() {
   const { profile, live } = useApp();
   return (
-    <div className="px-4 pb-8 pt-6 md:px-8 md:pt-8">
+    <div className="px-4 pb-12 pt-8 md:px-12 md:pt-12">
       <header>
         <p className="text-sm font-semibold text-signal">{profile.name_hi || profile.name}</p>
         <h1 className="mt-0.5 text-[28px] font-black leading-tight tracking-[-0.03em] text-brand">My stories</h1>

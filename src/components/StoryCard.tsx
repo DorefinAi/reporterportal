@@ -67,7 +67,7 @@ export default function StoryCard({ story, fallbackFolder }: { story: Submission
   const { text, tone } = statusLabel(story.status, story.status_note);
   const slug = story.slug?.trim() || null;
   return (
-    <article className="py-4">
+    <article className="py-6">
       <div className="flex flex-wrap items-center gap-2">
         <span className={`rounded-md px-2 py-1 text-xs font-bold ring-1 ring-inset ${toneStyle[tone]}`}>{text}</span>
         {story.urgent && <span className="rounded-md bg-signal px-2 py-1 text-xs font-bold text-white">Urgent</span>}

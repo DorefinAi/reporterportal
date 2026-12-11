@@ -127,12 +127,12 @@ export default function SendStoryPage() {
 
   return (
     <div className="pb-8">
-      <header className="sticky top-0 z-40 border-b border-border bg-background px-4 py-4 md:px-8">
+      <header className="sticky top-0 z-40 border-b border-border bg-background px-4 py-5 md:px-12">
         <h1 className="text-[24px] font-black leading-tight tracking-[-0.03em] text-brand">Send a story</h1>
         <p className="mt-0.5 text-sm text-muted">Story, photos, video and audio for the office.</p>
       </header>
 
-      <div className="mx-auto max-w-2xl space-y-4 px-4 pt-5 md:max-w-3xl md:px-8">
+      <div className="mx-auto max-w-2xl space-y-6 px-4 pb-12 pt-6 md:max-w-3xl md:px-12">
         {feedback?.kind === "sent" && (
           <div ref={feedbackRef} tabIndex={-1} role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 outline-none">
             <p className="text-lg font-black text-emerald-900">Sent</p>
@@ -159,9 +159,9 @@ export default function SendStoryPage() {
           </p>
         )}
 
-        <form onSubmit={send} className="space-y-4" noValidate aria-busy={sending}>
+        <form onSubmit={send} className="space-y-6" noValidate aria-busy={sending}>
           {/* Locked while sending, so what is stored is exactly what was on screen */}
-          <fieldset disabled={sending} className="min-w-0 space-y-4 border-0 p-0">
+          <fieldset disabled={sending} className="min-w-0 space-y-6 border-0 p-0">
           <Section title="Slug" hint="(optional)" htmlFor="slug-subject">
             <input id="slug-subject" type="text" value={draft.slug_subject} maxLength={LIMITS.slugSubject} lang="en" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
               onChange={(e) => update("slug_subject", e.target.value)} placeholder="e.g. TANKER OVERTURN" className={`${field} font-semibold uppercase`} aria-describedby="slug-count" />

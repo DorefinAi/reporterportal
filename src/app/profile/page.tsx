@@ -36,7 +36,7 @@ function PasswordForm() {
   };
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
+    <form onSubmit={submit} className="space-y-6" noValidate>
       <div>
         <label htmlFor="new-password" className="mb-1.5 block text-sm font-bold">New password</label>
         <input id="new-password" type="password" autoComplete="new-password" minLength={PASSWORD_MIN} value={password}
@@ -67,7 +67,7 @@ export default function ProfilePage() {
   const initials = profile.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
   return (
-    <div className="px-4 pb-8 pt-6 md:mx-auto md:max-w-2xl md:px-8 md:pt-8">
+    <div className="px-4 pb-12 pt-8 md:mx-auto md:max-w-2xl md:px-12 md:pt-12">
       <header className="flex items-center gap-3">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-sm font-black text-white" aria-hidden="true">{initials}</div>
         <div className="min-w-0">

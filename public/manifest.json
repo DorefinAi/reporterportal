@@ -1,6 +1,6 @@
 {
-  "name": "firstreporter - Reporter App",
-  "short_name": "firstreporter",
+  "name": "First Reporter - Reporter App",
+  "short_name": "First Reporter",
   "description": "Reporter portal for 1st India News: send story text to the office and get the slug for FTP.",
   "start_url": "/",
   "display": "standalone",

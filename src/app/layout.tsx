@@ -22,14 +22,14 @@ const headline = Newsreader({
 });
 
 export const metadata: Metadata = {
-  title: "firstreporter - Reporter App",
+  title: "First Reporter - Reporter App",
   description: "Reporter portal for 1st India News: send story text to the office and get the slug for FTP.",
   manifest: "/manifest.json",
   icons: { icon: "/brand/logo.png", apple: "/brand/logo.png" },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "firstreporter",
+    title: "First Reporter",
   },
 };
 
