@@ -44,14 +44,14 @@ export default function LoginPage({ onLogin, live, notice }: LoginPageProps) {
     <div className="flex min-h-dvh flex-col bg-background md:flex-row">
       <aside className="hidden md:flex md:w-[42%] md:shrink-0 md:flex-col md:bg-brand md:px-12 md:py-14 md:text-white">
         <span className="inline-block w-fit rounded-xl bg-white p-3"><img src="/brand/logo.png" alt="1st India News" className="h-14 w-auto" /></span>
-        <h1 className="mt-8 text-[44px] font-black leading-none tracking-[-0.035em]">Sutrajan</h1>
+        <h1 className="mt-8 text-[44px] font-black leading-none tracking-[-0.035em]">firstreporter</h1>
         <p className="mt-4 max-w-sm text-[15px] text-white/85">Reporter portal. Send your story text; the office gives you the slug for FTP.</p>
       </aside>
       <main className="flex flex-1 flex-col justify-center px-4 py-10 md:px-10">
         <div className="mx-auto w-full max-w-sm">
           <div className="md:hidden">
             <img src="/brand/logo.png" alt="1st India News" className="h-12 w-auto" />
-            <h1 className="mt-1 text-[32px] font-black leading-none tracking-[-0.035em] text-brand">Sutrajan</h1>
+            <h1 className="mt-1 text-[32px] font-black leading-none tracking-[-0.035em] text-brand">firstreporter</h1>
             <p className="mt-2 text-sm text-muted">Reporter portal. Send your story text; the office gives you the slug for FTP.</p>
           </div>
 
