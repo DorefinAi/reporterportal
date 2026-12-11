@@ -1,17 +1,33 @@
 "use client";
 
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Send } from "lucide-react";
+import { AudioPicker, type Attachment, VisualPicker, toAttachment } from "@/components/send/MediaPicker";
 import { useApp } from "@/components/AppShell";
 import StoryCard from "@/components/StoryCard";
-import { type Draft, LIMITS, STORY_TYPES, STORY_TYPE_HINTS, clearDraft, emptyDraft, loadDraft, sameDraft, saveDraft } from "@/lib/portal";
+import { DEMO_REPORTERS } from "@/lib/reporters";
+import { type Draft, LIMITS, splitStory, STORY_TYPES, STORY_TYPE_HINTS, clearDraft, emptyDraft, loadDraft, sameDraft, saveDraft } from "@/lib/portal";
 
-type Feedback = { kind: "sent"; clientId: string; headline: string } | { kind: "error"; message: string } | null;
+
+type Feedback = { kind: "sent"; clientId: string; headline: string; files: number } | { kind: "error"; message: string } | null;
 
 const field =
   "w-full rounded-xl border border-border bg-card px-3 py-3 text-[16px] outline-none transition-colors focus:border-brand placeholder:text-muted";
 const labelCls = "mb-1.5 block text-sm font-bold text-foreground";
+
+function Section({ title, hint, htmlFor, children }: { title: string; hint?: string; htmlFor?: string; children: React.ReactNode }) {
+  const Title = htmlFor ? "label" : "h2";
+  return (
+    <section className="rounded-2xl border border-border bg-card p-4 shadow-xs">
+      <Title {...(htmlFor ? { htmlFor } : {})} className="mb-3 block text-[15px] font-black text-brand">
+        {title} {hint && <span className="text-xs font-semibold text-muted">{hint}</span>}
+      </Title>
+      {children}
+    </section>
+  );
+}
 
 function Counter({ value, max, id }: { value: string; max: number; id: string }) {
   const near = value.length > max * 0.9;
@@ -21,7 +37,22 @@ function Counter({ value, max, id }: { value: string; max: number; id: string })
 export default function SendStoryPage() {
   const { userId, sendStory, stories, profile, live } = useApp();
   // AppShell only renders pages in the browser after login, so reading storage here is safe.
-  const [draft, setDraft] = useState<Draft>(() => loadDraft(userId));
+  const [draft, setDraft] = useState<Draft>(() => {
+    const d = loadDraft(userId);
+    if (d.reporter_name) return d;
+    const me = DEMO_REPORTERS.find((n) => n.toLowerCase() === profile.name.trim().toLowerCase());
+    return me ? { ...d, reporter_name: me } : d;
+  });
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const filesRef = useRef(files);
+  useEffect(() => {
+    filesRef.current = files;
+  }, [files]);
+  useEffect(() => () => filesRef.current.forEach((a) => URL.revokeObjectURL(a.url)), []);
+  const addFiles = (list: File[], recorded = false) => setFiles((f) => [...f, ...list.map((x) => toAttachment(x, recorded))]);
+  const removeFile = (id: string) => setFiles((f) => f.filter((a) => (a.id === id ? (URL.revokeObjectURL(a.url), false) : true)));
+  const visuals = files.filter((a) => a.kind !== "audio");
+  const audios = files.filter((a) => a.kind === "audio");
   /** The latest draft, for comparing after an await */
   const draftRef = useRef(draft);
   const [sending, setSending] = useState(false);
@@ -56,7 +87,8 @@ export default function SendStoryPage() {
     setFeedback((f) => (f?.kind === "error" ? null : f));
   };
 
-  const ready = draft.headline.trim() !== "" && draft.body.trim() !== "";
+  const parts = splitStory(draft.body);
+  const ready = parts.headline !== "" && parts.headline.length <= LIMITS.headline;
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,7 +98,8 @@ export default function SendStoryPage() {
     setFeedback(null);
     const sent = draftRef.current;
     try {
-      await sendStory(sent);
+      const split = splitStory(sent.body);
+      await sendStory({ ...sent, headline: split.headline, body: split.body || split.headline });
       // Stored. Start a new draft with a new client_id, so the sent one can never go again as "Sent".
       const fresh = emptyDraft();
       if (sameDraft(draftRef.current, sent)) {
@@ -78,7 +111,9 @@ export default function SendStoryPage() {
         // Changed while sending (the form is locked, so only in theory): keep the text under a new client_id.
         replaceDraft({ ...draftRef.current, client_id: fresh.client_id });
       }
-      setFeedback({ kind: "sent", clientId: sent.client_id, headline: sent.headline.trim() });
+      setFeedback({ kind: "sent", clientId: sent.client_id, headline: split.headline, files: filesRef.current.length });
+      filesRef.current.forEach((a) => URL.revokeObjectURL(a.url));
+      setFiles([]);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setFeedback({ kind: "error", message: err instanceof Error ? err.message : "Not sent — try again. Your story is kept on this phone." });
@@ -92,21 +127,24 @@ export default function SendStoryPage() {
 
   return (
     <div className="pb-8">
-      <header className="sticky top-0 z-40 border-b border-border bg-background/95 px-4 py-4 backdrop-blur-lg">
+      <header className="sticky top-0 z-40 border-b border-border bg-background px-4 py-4 md:px-8">
         <h1 className="text-[24px] font-black leading-tight tracking-[-0.03em] text-brand">Send a story</h1>
-        <p className="mt-0.5 text-sm text-muted">Text only. Your video goes to FTP once the slug shows.</p>
+        <p className="mt-0.5 text-sm text-muted">Story, photos, video and audio for the office.</p>
       </header>
 
-      <div className="space-y-6 px-4 pt-5">
+      <div className="mx-auto max-w-2xl space-y-4 px-4 pt-5 md:max-w-3xl md:px-8">
         {feedback?.kind === "sent" && (
           <div ref={feedbackRef} tabIndex={-1} role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 outline-none">
-            <p className="text-lg font-black text-emerald-900">Sent ✓</p>
+            <p className="text-lg font-black text-emerald-900">Sent</p>
             {sentStory ? (
               <div className="mt-1 rounded-xl bg-card px-3">
                 <StoryCard story={sentStory} fallbackFolder={profile.ftp_folder} />
               </div>
             ) : (
               <p className="mt-1 text-sm text-emerald-900">“{feedback.headline}” is stored. Its slug appears in My stories in about a minute.</p>
+            )}
+            {feedback.files > 0 && (
+              <p className="mt-2 text-sm text-emerald-900">{live ? `Send your ${feedback.files} file(s) by FTP with the slug.` : `${feedback.files} file(s) added to the demo story.`}</p>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
               <Link href="/" className="flex min-h-11 items-center rounded-xl bg-brand px-4 text-sm font-bold text-white press-effect">My stories</Link>
@@ -121,46 +159,75 @@ export default function SendStoryPage() {
           </p>
         )}
 
-        <form onSubmit={send} className="space-y-6" noValidate aria-busy={sending}>
+        <form onSubmit={send} className="space-y-4" noValidate aria-busy={sending}>
           {/* Locked while sending, so what is stored is exactly what was on screen */}
-          <fieldset disabled={sending} className="min-w-0 space-y-6 border-0 p-0">
-          <div>
-            <label htmlFor="headline" className={labelCls}>Headline <span className="text-signal" aria-hidden="true">*</span></label>
-            <input id="headline" type="text" required value={draft.headline} maxLength={LIMITS.headline} aria-describedby="headline-count"
-              onChange={(e) => update("headline", e.target.value)} placeholder="क्या हुआ, कहाँ — एक पंक्ति में" className={`${field} font-semibold`} />
-            <Counter value={draft.headline} max={LIMITS.headline} id="headline-count" />
-          </div>
+          <fieldset disabled={sending} className="min-w-0 space-y-4 border-0 p-0">
+          <Section title="Slug" hint="(optional)" htmlFor="slug-subject">
+            <input id="slug-subject" type="text" value={draft.slug_subject} maxLength={LIMITS.slugSubject} lang="en" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+              onChange={(e) => update("slug_subject", e.target.value)} placeholder="e.g. TANKER OVERTURN" className={`${field} font-semibold uppercase`} aria-describedby="slug-count" />
+            <Counter value={draft.slug_subject} max={LIMITS.slugSubject} id="slug-count" />
+          </Section>
 
-          <div>
-            <label htmlFor="body" className={labelCls}>Story <span className="text-signal" aria-hidden="true">*</span></label>
-            <textarea id="body" required value={draft.body} maxLength={LIMITS.body} rows={12} aria-describedby="body-count"
-              onChange={(e) => update("body", e.target.value)} placeholder="पूरी खबर यहाँ लिखें: कौन, क्या, कब, कहाँ…"
-              className={`${field} min-h-[50dvh] resize-y text-[17px] leading-[1.75]`} />
-            <Counter value={draft.body} max={LIMITS.body} id="body-count" />
-          </div>
-
-          <div className="grid gap-6 sm:grid-cols-2">
-            <div>
-              <label htmlFor="story-type" className={labelCls}>Story type <span className="font-normal text-muted">(optional)</span></label>
-              <select id="story-type" value={draft.story_type} onChange={(e) => update("story_type", e.target.value)} className={`${field} min-h-12 appearance-auto`}>
-                <option value="">Choose a type</option>
-                {STORY_TYPES.map((t) => <option key={t} value={t}>{STORY_TYPE_HINTS[t] ? `${t} (${STORY_TYPE_HINTS[t]})` : t}</option>)}
+          {live ? (
+            <Section title="Reporter">
+              <p className="text-base font-semibold text-foreground">{profile.name}</p>
+              <p className="mt-1 text-xs text-muted">The office records the story under your login.</p>
+            </Section>
+          ) : (
+            <Section title="Reporter" htmlFor="reporter">
+              <select id="reporter" value={draft.reporter_name} onChange={(e) => update("reporter_name", e.target.value)} className={`${field} min-h-12 appearance-auto`}>
+                <option value="">Choose the reporter</option>
+                {DEMO_REPORTERS.map((n) => <option key={n} value={n}>{n}</option>)}
               </select>
-            </div>
-            <div>
-              <label htmlFor="slug-subject" className={labelCls}>Slug keywords in English <span className="font-normal text-muted">(optional)</span></label>
-              <input id="slug-subject" type="text" value={draft.slug_subject} maxLength={LIMITS.slugSubject} lang="en" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-                onChange={(e) => update("slug_subject", e.target.value)} placeholder="e.g. tanker overturn" className={field} aria-describedby="slug-help" />
-              <p id="slug-help" className="mt-1 text-xs text-muted">Two or three words the office can use in the slug.</p>
-            </div>
-          </div>
+            </Section>
+          )}
 
-          <div>
-            <label htmlFor="notes" className={labelCls}>Note for the desk <span className="font-normal text-muted">(optional)</span></label>
-            <textarea id="notes" value={draft.notes} maxLength={LIMITS.notes} rows={3} aria-describedby="notes-count"
-              onChange={(e) => update("notes", e.target.value)} placeholder="Sources, timing, what video is coming…" className={`${field} resize-y leading-relaxed`} />
-            <Counter value={draft.notes} max={LIMITS.notes} id="notes-count" />
-          </div>
+          <Section title="Story" hint="*" htmlFor="body">
+            <p id="body-help" className="-mt-1 mb-2 text-xs text-muted">Write the heading on the first line, leave one empty line, then the story.</p>
+            <textarea id="body" required value={draft.body} maxLength={LIMITS.body} rows={12} aria-describedby="body-help body-count"
+              onChange={(e) => update("body", e.target.value)} placeholder={"ट्रक पलटा, हाईवे पर लंबा जाम\n\nसुबह 8 बजे इंदौर रोड पर एक तेल टैंकर पलट गया..."}
+              className={`${field} min-h-[50dvh] resize-y bg-background text-[17px] leading-[1.75]`} />
+            <div className="mt-1 flex items-start justify-between gap-3">
+              <p className={`min-w-0 truncate text-xs ${parts.headline.length > LIMITS.headline ? "font-semibold text-signal" : "text-muted"}`}>
+                {parts.headline ? `Heading: ${parts.headline.length}/${LIMITS.headline}` : "No heading yet"}
+              </p>
+              <Counter value={draft.body} max={LIMITS.body} id="body-count" />
+            </div>
+          </Section>
+
+          {live ? (
+            <Section title="Photos, videos & audio">
+              <p className="text-sm text-foreground">Send photos, videos and audio by FTP to your district folder, under the slug shown after you send the story.</p>
+            </Section>
+          ) : (
+            <>
+              <Section title="Photos & videos" hint={visuals.length ? `(${visuals.length})` : "(optional)"}>
+                <VisualPicker items={visuals} onAdd={(f) => addFiles(f)} onRemove={removeFile} />
+              </Section>
+
+              <Section title="Audio" hint={audios.length ? `(${audios.length})` : "(optional)"}>
+                <AudioPicker items={audios} onAdd={addFiles} onRemove={removeFile} />
+              </Section>
+            </>
+          )}
+
+          <Section title="Details">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="story-type" className={labelCls}>Story type <span className="font-normal text-muted">(optional)</span></label>
+                <select id="story-type" value={draft.story_type} onChange={(e) => update("story_type", e.target.value)} className={`${field} min-h-12 appearance-auto`}>
+                  <option value="">Choose a type</option>
+                  {STORY_TYPES.map((t) => <option key={t} value={t}>{STORY_TYPE_HINTS[t] ? `${t} (${STORY_TYPE_HINTS[t]})` : t}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="notes" className={labelCls}>Note for the desk <span className="font-normal text-muted">(optional)</span></label>
+                <textarea id="notes" value={draft.notes} maxLength={LIMITS.notes} rows={1} aria-describedby="notes-count"
+                  onChange={(e) => update("notes", e.target.value)} placeholder="Sources, timing…" className={`${field} min-h-12 resize-y leading-relaxed`} />
+                <Counter value={draft.notes} max={LIMITS.notes} id="notes-count" />
+              </div>
+            </div>
+          </Section>
 
           <button type="button" role="switch" aria-checked={draft.urgent} onClick={() => update("urgent", !draft.urgent)}
             className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border px-4 text-left press-effect ${draft.urgent ? "border-signal bg-red-50" : "border-border bg-card"}`}>
@@ -200,7 +267,7 @@ export default function SendStoryPage() {
               {sending
                 ? "Keep this page open. Tapping again will not send it twice."
                 : !ready
-                  ? "Write a headline and the story to send."
+                  ? parts.headline.length > LIMITS.headline ? "The first line (heading) is too long." : "Write the heading and the story to send."
                   : kept
                     ? "Your story is kept on this phone until it is sent."
                     : "This browser is not keeping a copy. Don't close the page before it is sent."}

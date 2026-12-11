@@ -14,7 +14,7 @@ export default function BottomNav() {
   const sendActive = pathname === "/upload";
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-50">
+    <div className="fixed bottom-0 left-0 right-0 z-50 md:hidden">
       {/* The Send button sits in a notch above the bar */}
       <div className="relative z-10 -mb-6 flex justify-center">
         <Link href="/upload" aria-label="Send a story" aria-current={sendActive ? "page" : undefined} className="press-effect rounded-full">

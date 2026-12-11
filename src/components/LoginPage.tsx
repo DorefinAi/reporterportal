@@ -1,7 +1,8 @@
 "use client";
 
+
 import { useState } from "react";
-import { ArrowRight, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 
 interface LoginPageProps {
   /** Throws with the message to show */
@@ -9,7 +10,7 @@ interface LoginPageProps {
   /** Signing in to Supabase; false on the demo data */
   live: boolean;
   /** A message to show on arrival, e.g. a login the office has not set up */
-  notice?: string;
+  notice?: string | undefined;
 }
 
 const field =
@@ -40,14 +41,21 @@ export default function LoginPage({ onLogin, live, notice }: LoginPageProps) {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
-      <main className="flex flex-1 flex-col justify-center px-4 py-10">
+    <div className="flex min-h-dvh flex-col bg-background md:flex-row">
+      <aside className="hidden md:flex md:w-[42%] md:shrink-0 md:flex-col md:bg-brand md:px-12 md:py-14 md:text-white">
+        <span className="inline-block w-fit rounded-xl bg-white p-3"><img src="/brand/logo.png" alt="1st India News" className="h-14 w-auto" /></span>
+        <h1 className="mt-8 text-[44px] font-black leading-none tracking-[-0.035em]">Sutrajan</h1>
+        <p className="mt-4 max-w-sm text-[15px] text-white/85">Reporter portal. Send your story text; the office gives you the slug for FTP.</p>
+      </aside>
+      <main className="flex flex-1 flex-col justify-center px-4 py-10 md:px-10">
         <div className="mx-auto w-full max-w-sm">
-          <p className="text-sm font-semibold text-signal">1st India News</p>
-          <h1 className="mt-1 text-[32px] font-black leading-none tracking-[-0.035em] text-brand">Sutrajan</h1>
-          <p className="mt-2 text-sm text-muted">Reporter portal. Send your story text; the office gives you the slug for FTP.</p>
+          <div className="md:hidden">
+            <img src="/brand/logo.png" alt="1st India News" className="h-12 w-auto" />
+            <h1 className="mt-1 text-[32px] font-black leading-none tracking-[-0.035em] text-brand">Sutrajan</h1>
+            <p className="mt-2 text-sm text-muted">Reporter portal. Send your story text; the office gives you the slug for FTP.</p>
+          </div>
 
-          <form onSubmit={submit} className="mt-8 space-y-4" noValidate>
+          <form onSubmit={submit} className="mt-8 space-y-4 md:mt-0" noValidate>
             {error && (
               <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm font-medium text-red-900">{error}</p>
             )}
@@ -70,7 +78,7 @@ export default function LoginPage({ onLogin, live, notice }: LoginPageProps) {
             </div>
             <button type="submit" disabled={loading}
               className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand py-3.5 text-[15px] font-bold text-white press-effect disabled:cursor-not-allowed disabled:bg-border disabled:text-muted">
-              {loading ? "Signing in…" : <>Sign in <ArrowRight size={16} aria-hidden="true" /></>}
+              {loading ? "Signing in…" : "Sign in"}
             </button>
           </form>
 

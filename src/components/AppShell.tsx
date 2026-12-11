@@ -1,7 +1,9 @@
 "use client";
 
+
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import BottomNav from "@/components/BottomNav";
+import SideNav from "@/components/SideNav";
 import LoginPage from "@/components/LoginPage";
 import { forgetSavedSession, isDemoLogin, portalMode, supabase, supabaseEnabled, timeoutSignal } from "@/lib/supabase";
 import {
@@ -56,7 +58,7 @@ const EMPTY_STORIES: StoriesState = { loading: true, error: null, updatedAt: nul
 
 // ---------- error wording ----------
 
-type ErrLike = { message?: string; name?: string; code?: string; status?: number } | null | undefined;
+type ErrLike = { message?: string | undefined; name?: string | undefined; code?: string | undefined; status?: number | undefined } | null | undefined;
 
 function isNetworkError(err: ErrLike): boolean {
   if (!err) return false;
@@ -512,9 +514,12 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <AppContext.Provider value={value}>
-      <div className="relative mx-auto min-h-dvh max-w-lg">
+      <div className="relative mx-auto min-h-dvh max-w-lg md:flex md:max-w-none">
+        <SideNav />
         {/* Keyed by user: another reporter signing in gets a fresh Send page with their own draft */}
-        <main key={phase.userId} className="pb-28">{children}</main>
+        <main key={phase.userId} className="min-w-0 pb-28 md:flex-1 md:pb-12">
+          <div className="md:mx-auto md:max-w-5xl">{children}</div>
+        </main>
         <BottomNav />
       </div>
     </AppContext.Provider>

@@ -55,6 +55,7 @@ export interface Draft {
   story_type: string;
   notes: string;
   urgent: boolean;
+  reporter_name: string;
 }
 
 export type Tone = "waiting" | "progress" | "attention" | "good" | "stopped";
@@ -108,14 +109,14 @@ export function loginEmail(username: string): string {
 export function newClientId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
+  b[6] = ((b[6] ?? 0) & 0x0f) | 0x40;
+  b[8] = ((b[8] ?? 0) & 0x3f) | 0x80;
   const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 export function emptyDraft(): Draft {
-  return { client_id: newClientId(), headline: "", body: "", slug_subject: "", story_type: "", notes: "", urgent: false };
+  return { client_id: newClientId(), headline: "", body: "", slug_subject: "", story_type: "", notes: "", urgent: false, reporter_name: "" };
 }
 
 export function draftHasText(d: Draft): boolean {
@@ -166,6 +167,7 @@ export function loadDraft(userId: string): Draft {
     story_type: typeof d.story_type === "string" ? d.story_type : "",
     notes: typeof d.notes === "string" ? d.notes : "",
     urgent: d.urgent === true,
+    reporter_name: typeof d.reporter_name === "string" ? d.reporter_name : "",
   };
 }
 
@@ -174,7 +176,7 @@ export const clearDraft = (userId: string) => removeStore(draftKey(userId));
 
 export function sameDraft(a: Draft, b: Draft): boolean {
   return a.client_id === b.client_id && a.headline === b.headline && a.body === b.body && a.slug_subject === b.slug_subject &&
-    a.story_type === b.story_type && a.notes === b.notes && a.urgent === b.urgent;
+    a.story_type === b.story_type && a.notes === b.notes && a.urgent === b.urgent && a.reporter_name === b.reporter_name;
 }
 
 export function timeAgo(timestamp: string): string {
@@ -183,4 +185,12 @@ export function timeAgo(timestamp: string): string {
   if (minutes < 60) return `${minutes} min ago`;
   if (minutes < 1440) return `${Math.floor(minutes / 60)} hr ago`;
   return `${Math.floor(minutes / 1440)} d ago`;
+}
+
+/** The first non-empty line is the heading; the rest (after the blank line) is the story. */
+export function splitStory(text: string): { headline: string; body: string } {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const i = lines.findIndex((l) => l.trim() !== "");
+  if (i < 0) return { headline: "", body: "" };
+  return { headline: (lines[i] ?? "").trim(), body: lines.slice(i + 1).join("\n").trim() };
 }

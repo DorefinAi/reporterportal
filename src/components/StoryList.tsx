@@ -1,5 +1,6 @@
 "use client";
 
+
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { useApp } from "@/components/AppShell";
@@ -38,7 +39,7 @@ export default function StoryList({ limit }: { limit?: number }) {
           <Link href="/upload" className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-brand px-5 text-sm font-bold text-white press-effect">Send a story</Link>
         </div>
       ) : (
-        <div className="divide-y divide-border">
+        <div className="divide-y divide-border md:grid md:grid-cols-2 md:gap-x-8 md:divide-y-0">
           {shown.map((s) => <StoryCard key={s.id} story={s} fallbackFolder={profile.ftp_folder} />)}
         </div>
       )}

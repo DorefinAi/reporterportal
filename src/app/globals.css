@@ -3,12 +3,13 @@
 :root {
   --background: #f8f5ef;
   --foreground: #20242b;
-  --brand: #192b45;
-  --brand-light: #eaf0f5;
+  --brand: #6b0f1a;
+  --brand-light: #f6e9ea;
   --muted: #657081;
   --border: #d8dce1;
   --card: #ffffff;
-  --signal: #c94432;
+  --gold: #d4af37;
+  --signal: #c41e3a;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
@@ -21,6 +22,7 @@
   --color-border: var(--border);
   --color-card: var(--card);
   --color-signal: var(--signal);
+  --color-gold: var(--gold);
   --font-sans: var(--font-geist-sans), var(--font-devanagari), "Noto Sans Devanagari", system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
@@ -31,7 +33,6 @@
 
 html {
   overflow-y: scroll;
-  -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: none;
 }
 
@@ -40,9 +41,9 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
   max-width: 100vw;
-  overflow-x: hidden;
+  /* clip, not hidden: hidden makes body a scroll box and breaks the sticky desktop sidebar */
+  overflow-x: clip;
   min-height: 100dvh;
-  min-height: -webkit-fill-available;
 }
 
 button, a { -webkit-tap-highlight-color: transparent; }
@@ -52,14 +53,37 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 /* Smooth press effect for touch */
-.press-effect {
+@utility press-effect {
   transition: transform 0.1s ease, opacity 0.1s ease;
-}
-.press-effect:active {
-  transform: scale(0.97);
-  opacity: 0.85;
+  &:active {
+    transform: scale(0.97);
+    opacity: 0.85;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Lighter text across the portal: heavy headings and labels step down one weight. */
+.font-black {
+  font-weight: 700;
+}
+.font-bold {
+  font-weight: 600;
+}
+.font-semibold {
+  font-weight: 500;
+}
+
+/* Headings use the 1st India News serif; Hindi glyphs fall back to Anek Devanagari. */
+h1,
+h2 {
+  font-family: var(--font-headline), var(--font-devanagari), system-ui, sans-serif;
+}
+
+/* One gold accent: the keyboard focus ring. */
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }

@@ -1,9 +1,11 @@
 "use client";
 
+
 import { useState } from "react";
 import { FolderUp, LogOut, PenLine } from "lucide-react";
 import { useApp } from "@/components/AppShell";
 import { PASSWORD_MIN } from "@/lib/portal";
+
 
 const field = "w-full rounded-xl border border-border bg-card px-3 py-3 text-[16px] outline-none transition-colors focus:border-brand";
 
@@ -65,7 +67,7 @@ export default function ProfilePage() {
   const initials = profile.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
   return (
-    <div className="px-4 pb-8 pt-6">
+    <div className="px-4 pb-8 pt-6 md:mx-auto md:max-w-2xl md:px-8 md:pt-8">
       <header className="flex items-center gap-3">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand text-sm font-black text-white" aria-hidden="true">{initials}</div>
         <div className="min-w-0">

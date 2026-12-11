@@ -1,5 +1,6 @@
 "use client";
 
+
 import { useEffect, useState } from "react";
 import { Check, Copy, Hourglass } from "lucide-react";
 import { type Submission, type Tone, expectsSlug, statusLabel, timeAgo, wantsFootage } from "@/lib/portal";
