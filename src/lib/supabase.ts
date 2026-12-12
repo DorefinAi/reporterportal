@@ -18,8 +18,9 @@ export const supabaseEnabled = portalMode === "live";
 
 // Optional dummy login for trying the screens. It opens a local-only demo session: nothing is sent to Supabase
 // or the office. Both are public build-time values, so use a throwaway password, never a real reporter's.
-const DEMO_EMAIL = (process.env.NEXT_PUBLIC_DEMO_EMAIL ?? "").trim().toLowerCase();
-const DEMO_PASSWORD = process.env.NEXT_PUBLIC_DEMO_PASSWORD ?? "";
+// Read only outside production, so a production bundle carries neither value (the check is inlined at build time).
+const DEMO_EMAIL = process.env.NODE_ENV !== "production" ? (process.env.NEXT_PUBLIC_DEMO_EMAIL ?? "").trim().toLowerCase() : "";
+const DEMO_PASSWORD = process.env.NODE_ENV !== "production" ? (process.env.NEXT_PUBLIC_DEMO_PASSWORD ?? "") : "";
 
 /** True when the typed id (email or username) and password are the configured dummy login. */
 export function isDemoLogin(id: string, password: string): boolean {
