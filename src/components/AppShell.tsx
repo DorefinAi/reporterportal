@@ -5,40 +5,42 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import BottomNav from "@/components/BottomNav";
 import SideNav from "@/components/SideNav";
 import LoginPage from "@/components/LoginPage";
+import { DEMO_DISTRICTS } from "@/lib/locations";
 import { forgetSavedSession, isDemoLogin, portalMode, supabase, supabaseEnabled, timeoutSignal } from "@/lib/supabase";
 import {
+  type District,
   type Draft,
   type ReporterProfile,
-  type Submission,
-  LIMITS,
   NOT_SET_UP,
-  SUBMISSION_COLUMNS,
   loginEmail,
   normaliseUsername,
   readStore,
   removeStore,
+  slugPreview,
+  splitStory,
   writeStore,
 } from "@/lib/portal";
 
-interface StoriesState {
+interface DistrictsState {
   loading: boolean;
-  /** Set when the last refresh failed; the list keeps what it had */
+  /** Set when the last load failed; the list keeps what it had */
   error: string | null;
-  updatedAt: number | null;
 }
 
 interface AppContextType {
-  /** True when stories go to Supabase, false on the demo data (development only) */
-  live: boolean;
   userId: string;
   profile: ReporterProfile;
-  stories: Submission[];
-  storiesState: StoriesState;
-  refresh: () => Promise<void>;
-  /** Resolves once the story is stored (or was already stored); throws with a message to show */
-  sendStory: (d: Draft) => Promise<void>;
-  /** Throws with a message to show */
-  changePassword: (password: string) => Promise<void>;
+  /** True when stories go to Supabase, false on the demo data (development only) */
+  live: boolean;
+  /** Live: portal_locations. Demo: DEMO_DISTRICTS. */
+  districts: District[];
+  districtsState: DistrictsState;
+  reloadDistricts: () => Promise<void>;
+  /**
+   * Resolves once the story is stored (or was already stored); throws with a message to show.
+   * slug: the slug the database made (null for a Hindi subject: the office makes it).
+   */
+  sendStory: (d: Draft) => Promise<{ slug: string | null }>;
   logout: () => Promise<void>;
 }
 
@@ -50,11 +52,8 @@ export function useApp(): AppContextType {
   return ctx;
 }
 
-const REFRESH_MS = 20_000;
-/** A refresh older than this is treated as dead, so one hung request can never stop the list updating. */
-const STUCK_MS = 20_000;
 const NO_CONNECTION = "No connection. Check your network.";
-const EMPTY_STORIES: StoriesState = { loading: true, error: null, updatedAt: null };
+const EMPTY_DISTRICTS: DistrictsState = { loading: true, error: null };
 
 // ---------- error wording ----------
 
@@ -150,7 +149,6 @@ async function dropRealSession(): Promise<void> {
 // ---------- demo ----------
 
 const DEMO_AUTH = "portal_demo_auth_v1";
-const DEMO_STORIES = "portal_demo_stories_v1";
 const DEMO_USER = "demo";
 const DEMO_PROFILE: ReporterProfile = {
   username: "KAMALKANT",
@@ -160,35 +158,6 @@ const DEMO_PROFILE: ReporterProfile = {
   ftp_folder: "JAIPUR",
   active: true,
 };
-
-function minutesAgo(m: number) {
-  return new Date(Date.now() - m * 60_000).toISOString();
-}
-
-function demoSeed(): Submission[] {
-  const base = { story_type: null, urgent: false, status_note: null, slug: null, ftp_folder: null, status_at: null };
-  return [
-    { ...base, id: "seed-1", client_id: "seed-1", headline: "जयपुर: एसएमएस अस्पताल में ऑक्सीजन प्लांट का उद्घाटन", story_type: "AVB", created_at: minutesAgo(2), status: "sent" },
-    { ...base, id: "seed-2", client_id: "seed-2", headline: "Jaipur: tanker overturns on Ajmer road, traffic diverted", story_type: "AV", urgent: true, created_at: minutesAgo(35), status: "with_desk", slug: "JAIPUR_TANKER_OVERTURN_AV_KAMALKANT", ftp_folder: "JAIPUR" },
-    { ...base, id: "seed-3", client_id: "seed-3", headline: "चौमूं: किसानों का धरना तीसरे दिन भी जारी", story_type: "PKG", created_at: minutesAgo(190), status: "sent_back", status_note: "किसान नेता की बाइट भेजें", slug: "CHOMU_KISAN_DHARNA_PKG_KAMALKANT", ftp_folder: "JAIPUR" },
-    { ...base, id: "seed-4", client_id: "seed-4", headline: "Sanganer: new flyover opens for traffic", story_type: "WT", created_at: minutesAgo(1500), status: "approved", slug: "SANGANER_FLYOVER_WT_KAMALKANT", ftp_folder: "JAIPUR" },
-    { ...base, id: "seed-5", client_id: "seed-5", headline: "Ward meeting on water supply", story_type: "BRIEF", created_at: minutesAgo(2900), status: "rejected", status_note: "routine event" },
-  ];
-}
-
-/** The demo "office": a story sent more than 30 s ago gets its slug, as the real office would in about a minute. */
-function demoOffice(list: Submission[]): Submission[] {
-  return list.map((s) => {
-    if (s.status !== "sent" || Date.now() - new Date(s.created_at).getTime() < 30_000 || s.id.startsWith("seed-")) return s;
-    const words = (s.headline.match(/[A-Za-z0-9]+/g) ?? ["STORY"]).slice(0, 3).join("_").toUpperCase();
-    return { ...s, status: "with_desk", slug: `JAIPUR_${words}_${s.story_type || "AV"}_${DEMO_PROFILE.username}`, ftp_folder: DEMO_PROFILE.ftp_folder, status_at: new Date().toISOString() };
-  });
-}
-
-function demoLoad(): Submission[] {
-  const stored = readStore<Submission[]>(DEMO_STORIES);
-  return Array.isArray(stored) ? stored : demoSeed();
-}
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -217,29 +186,29 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   const [phase, setPhase] = useState<Phase>({ name: "checking" });
-  const [stories, setStories] = useState<Submission[]>([]);
-  const [storiesState, setStoriesState] = useState<StoriesState>(EMPTY_STORIES);
+  const [districts, setDistricts] = useState<District[]>([]);
+  const [districtsState, setDistrictsState] = useState<DistrictsState>(EMPTY_DISTRICTS);
   /** The dummy login from the env vars: a local-only session, even when Supabase is configured. */
   const [demo, setDemo] = useState(false);
   /** True when nothing may reach Supabase: no settings (development) or the dummy login. */
   const local = !supabaseEnabled || demo;
   /** The user the screen belongs to; results for anyone else are dropped. */
   const currentUser = useRef<string | null>(null);
-  /** The refresh in flight, if any (self-heals after STUCK_MS). */
-  const inFlight = useRef<{ user: string; startedAt: number } | null>(null);
   /** Bumped on every sign-in attempt, so only the latest one may change the screen. */
   const authGen = useRef(0);
   /** Set while login() runs, so its own SIGNED_IN event is not handled twice. */
   const loggingIn = useRef(false);
+  /** Set while a district load is running, so two loads never run at once. */
+  const loadingDistricts = useRef<symbol | null>(null);
 
-  /** Every change of who is on screen goes through here: it resets the list and the refresh guard. */
+  /** Every change of who is on screen goes through here: it resets the district list. */
   const enter = useCallback((next: Phase) => {
     const nextUser = next.name === "ready" ? next.userId : null;
     if (nextUser !== currentUser.current) {
       currentUser.current = nextUser;
-      inFlight.current = null;
-      setStories([]);
-      setStoriesState(EMPTY_STORIES);
+      loadingDistricts.current = null;
+      setDistricts([]);
+      setDistrictsState(EMPTY_DISTRICTS);
     }
     setPhase(next);
   }, []);
@@ -304,62 +273,48 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   const userId = phase.name === "ready" ? phase.userId : null;
 
-  const refresh = useCallback(async () => {
-    if (!userId) return;
-    const busy = inFlight.current;
-    if (busy && busy.user === userId && Date.now() - busy.startedAt < STUCK_MS) return;
-    const token = { user: userId, startedAt: Date.now() };
-    inFlight.current = token;
+  /** Live: the office's district list. A failed load keeps the last list and says so. */
+  const reloadDistricts = useCallback(async () => {
+    if (!userId || loadingDistricts.current) return;
     const mine = () => currentUser.current === userId;
+    const token = Symbol("districts");
+    loadingDistricts.current = token;
+    setDistrictsState((s) => ({ ...s, loading: true }));
+    if (local) {
+      loadingDistricts.current = null;
+      if (!mine()) return;
+      setDistricts(DEMO_DISTRICTS);
+      setDistrictsState({ loading: false, error: null });
+      return;
+    }
     try {
-      if (local) {
-        const list = demoOffice(demoLoad());
-        writeStore(DEMO_STORIES, list);
-        if (!mine()) return;
-        setStories(list);
-        setStoriesState({ loading: false, error: null, updatedAt: Date.now() });
-        return;
-      }
-      // Row-level security limits this to the reporter's own stories.
+      // RLS returns active districts only.
       const { data, error } = await supabase()
-        .from("submissions")
-        .select(SUBMISSION_COLUMNS)
-        .order("created_at", { ascending: false })
-        .limit(50)
+        .from("portal_locations")
+        .select("code,name,name_hi,ftp_folder")
+        .order("sort")
+        .order("name")
         .abortSignal(timeoutSignal());
       if (!mine()) return;
       if (error) {
-        setStoriesState((s) => ({ ...s, loading: false, error: isNetworkError(error) ? NO_CONNECTION : "Could not load your stories." }));
+        setDistrictsState({ loading: false, error: isNetworkError(error) ? NO_CONNECTION : "Could not load the districts." });
         return;
       }
-      setStories((data ?? []) as Submission[]);
-      setStoriesState({ loading: false, error: null, updatedAt: Date.now() });
+      setDistricts((data ?? []) as District[]);
+      setDistrictsState({ loading: false, error: null });
     } catch {
-      if (mine()) setStoriesState((s) => ({ ...s, loading: false, error: NO_CONNECTION }));
+      if (mine()) setDistrictsState({ loading: false, error: NO_CONNECTION });
     } finally {
-      if (inFlight.current === token) inFlight.current = null;
+      if (loadingDistricts.current === token) loadingDistricts.current = null;
     }
   }, [userId, local]);
 
-  // Keep the list fresh: every 20 s while the page is on screen, and whenever it comes back.
+  // Load the districts once the reporter is on screen.
   useEffect(() => {
     if (!userId) return;
-    const first = window.setTimeout(() => void refresh(), 0);
-    const tick = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, REFRESH_MS);
-    const onShow = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    window.addEventListener("focus", onShow);
-    document.addEventListener("visibilitychange", onShow);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(tick);
-      window.removeEventListener("focus", onShow);
-      document.removeEventListener("visibilitychange", onShow);
-    };
-  }, [userId, refresh]);
+    const first = window.setTimeout(() => void reloadDistricts(), 0);
+    return () => window.clearTimeout(first);
+  }, [userId, reloadDistricts]);
 
   const login = useCallback(
     async (rawUsername: string, password: string) => {
@@ -415,63 +370,51 @@ function Shell({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     authGen.current++;
     if (!local) await signOutHere();
-    if (demo) removeStore(DEMO_STORIES); // the dummy stories go with the dummy login
     removeStore(DEMO_AUTH);
     setDemo(false);
     enter({ name: "signed_out" });
-  }, [enter, local, demo]);
+  }, [enter, local]);
 
   const sendStory = useCallback(
-    async (d: Draft) => {
-      const row = {
-        client_id: d.client_id,
-        headline: d.headline.trim(),
-        body: d.body.trim(),
-        slug_subject: d.slug_subject.trim() || null,
-        story_type: d.story_type || null,
-        notes: d.notes.trim() || null,
-        urgent: d.urgent,
+    async (d: Draft): Promise<{ slug: string | null }> => {
+      // The headline is taken from the first line of the story; the office sees both parts.
+      const { headline, body } = splitStory(d.body);
+      const args = {
+        p_client_id: d.client_id,
+        p_headline: headline.trim(),
+        p_body: body.trim(),
+        p_slug_subject: d.slug_subject.trim() || null,
+        p_story_type: d.story_type || null,
+        p_reporter_code: d.reporter_code.trim() || null,
+        p_location_code: d.location_code || null,
+        p_location_place: d.location_place.trim() || null,
       };
       if (local) {
-        await wait(1200);
-        const list = demoLoad();
-        if (!list.some((s) => s.client_id === row.client_id)) {
-          const now = new Date().toISOString();
-          const story: Submission = { id: row.client_id, client_id: row.client_id, headline: row.headline, story_type: row.story_type, urgent: row.urgent, created_at: now, status: "sent", status_note: null, slug: null, ftp_folder: null, status_at: null };
-          writeStore(DEMO_STORIES, [story, ...list]);
-        }
-        await refresh();
-        return;
+        // Demo: nothing is stored, the send just takes a moment.
+        await wait(1000);
+        return { slug: slugPreview(d).slug };
       }
-      // Only the text columns: user_id comes from the login (auth.uid()), the rest is the office's.
+      // One write path: the send_story database function (the login has no direct insert right). It sets the date and
+      // the slug and, on a repeat of the same client_id, returns the stored ones instead of storing again.
       // A long timeout so slow networks can finish; a retry after it is safe (same client_id).
-      const { error } = await supabase().from("submissions").insert(row).abortSignal(timeoutSignal(45_000));
-      // 23505 on (user_id, client_id): an earlier tap already stored this story.
-      if (error && error.code !== "23505") {
+      let result;
+      try {
+        result = await supabase().rpc("send_story", args).abortSignal(timeoutSignal(45_000));
+      } catch {
+        throw new Error("No connection, or no answer from the server. Your story is kept on this phone; sending again will not store it twice.");
+      }
+      const { data, error } = result;
+      if (error) {
         if (isNetworkError(error)) throw new Error("No connection, or no answer from the server. Your story is kept on this phone; sending again will not store it twice.");
         if (error.code === "42501") throw new Error(NOT_SET_UP);
-        if (error.code === "23514")
-          throw new Error(`The headline and story must not be empty. Limits: headline ${LIMITS.headline}, story ${LIMITS.body}, slug keywords ${LIMITS.slugSubject}, notes ${LIMITS.notes} characters.`);
+        if (error.code === "23514") throw new Error("Check the district, story type, slug subject and reporter code.");
         throw new Error("The server did not take it. Your story is kept on this phone.");
       }
-      void refresh();
+      const slug = (data as { portal_slug?: unknown } | null)?.portal_slug;
+      return { slug: typeof slug === "string" && slug !== "" ? slug : null };
     },
-    [refresh, local]
+    [local]
   );
-
-  const changePassword = useCallback(async (password: string) => {
-    if (local) {
-      await wait(800);
-      return;
-    }
-    const { error } = await supabase().auth.updateUser({ password });
-    if (!error) return;
-    if (isNetworkError(error)) throw new Error(NO_CONNECTION);
-    if (error.code === "same_password") throw new Error("That is your current password. Choose a new one.");
-    if (error.code === "weak_password") throw new Error("That password is too easy to guess. Choose a longer one.");
-    if (error.code === "reauthentication_needed") throw new Error("Sign out, sign in again, then change your password.");
-    throw new Error(error.message || "Could not change the password.");
-  }, [local]);
 
   if (phase.name === "checking") {
     return (
@@ -501,14 +444,13 @@ function Shell({ children }: { children: React.ReactNode }) {
   }
 
   const value: AppContextType = {
-    live: !local,
     userId: phase.userId,
     profile: phase.profile,
-    stories,
-    storiesState,
-    refresh,
+    live: !local,
+    districts,
+    districtsState,
+    reloadDistricts,
     sendStory,
-    changePassword,
     logout,
   };
 

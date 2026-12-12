@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ListChecks, Plus, User, type LucideIcon } from "lucide-react";
+import { Plus, User, type LucideIcon } from "lucide-react";
 import { useApp } from "@/components/AppShell";
 
-// Same three destinations as the phone tab bar, shown as a sidebar on laptops and desktops.
-const items: { href: string; label: string; icon: LucideIcon }[] = [
-  { href: "/", label: "My stories", icon: ListChecks },
-  { href: "/upload", label: "Send a story", icon: Plus },
+// Same destinations as the phone tab bar, shown as a sidebar on laptops and desktops.
+const items: { href: string; label: string; icon: LucideIcon; sendPage?: boolean }[] = [
+  { href: "/", label: "Send a story", icon: Plus, sendPage: true },
   { href: "/profile", label: "Profile", icon: User },
 ];
 
@@ -24,8 +23,8 @@ export default function SideNav() {
       </div>
 
       <nav aria-label="Main" className="flex flex-col gap-2 px-3">
-        {items.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href;
+        {items.map(({ href, label, icon: Icon, sendPage }) => {
+          const active = sendPage ? pathname === "/" || pathname === "/upload" : pathname === href;
           return (
             <Link key={href} href={href} aria-current={active ? "page" : undefined}
               className={`flex min-h-12 items-center gap-3 rounded-xl px-3 text-[15px] font-semibold transition-colors press-effect ${active ? "bg-brand text-white" : "text-foreground hover:bg-background"}`}>

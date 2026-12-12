@@ -4,17 +4,25 @@
 export const LOGIN_DOMAIN = "reporters.vartamaanai.com";
 export const NOT_SET_UP = "This login is not set up for the portal. Call the desk.";
 
-export const LIMITS = { headline: 160, body: 20000, slugSubject: 80, notes: 2000 } as const;
-export const PASSWORD_MIN = 12; // office-issued passwords are 12 characters
+export const LIMITS = { headline: 160, body: 20000, slugSubject: 80, subjectPart: 30, reporterCode: 16, reporterCodeMin: 2, locationPlace: 60 } as const;
 
 // The office's story types (backend/app/models.py STORY_TYPES); submissions.story_type allows 16 characters.
-export const STORY_TYPES = ["AV", "AVB", "PKG", "SF", "WT", "PTC", "BYTE", "LIVE", "TEXT", "BRIEF"] as const;
+export const STORY_TYPES = ["AV", "AVB", "PKG", "SF", "WT", "PTC", "BYTE", "LIVE", "TEXT", "BRIEF", "121"] as const;
 export type StoryType = (typeof STORY_TYPES)[number];
 export const STORY_TYPE_HINTS: Partial<Record<StoryType, string>> = {
   PKG: "package",
   WT: "walkthrough",
   PTC: "piece to camera",
+  "121": "one to one",
 };
+
+/** A reporting district or office location (portal_locations; demo list in locations.ts). */
+export interface District {
+  code: string;
+  name: string;
+  name_hi: string | null;
+  ftp_folder: string | null;
+}
 
 /** The reporter's row in portal_reporters (read-only for the reporter). */
 export interface ReporterProfile {
@@ -26,73 +34,16 @@ export interface ReporterProfile {
   active: boolean;
 }
 
-export const SUBMISSION_STATUSES = ["sent", "received", "with_desk", "held", "sent_back", "approved", "rejected", "refused"] as const;
-export type SubmissionStatus = (typeof SUBMISSION_STATUSES)[number];
-
-/** A row of submissions, without the story text (the list never downloads the body). */
-export interface Submission {
-  id: string;
-  client_id: string;
-  headline: string;
-  story_type: string | null;
-  urgent: boolean;
-  created_at: string;
-  status: SubmissionStatus | string;
-  status_note: string | null;
-  slug: string | null;
-  ftp_folder: string | null;
-  status_at: string | null;
-}
-
-export const SUBMISSION_COLUMNS = "id,client_id,headline,story_type,urgent,created_at,status,status_note,slug,ftp_folder,status_at";
-
 /** The text a reporter writes. client_id is made once per draft, so a second Send stores nothing new. */
 export interface Draft {
   client_id: string;
-  headline: string;
+  headline: string;        // not typed: splitStory(body).headline fills it when sending
   body: string;
   slug_subject: string;
   story_type: string;
-  notes: string;
-  urgent: boolean;
-  reporter_name: string;
-}
-
-export type Tone = "waiting" | "progress" | "attention" | "good" | "stopped";
-
-/** Plain words for each status (portal_cloud/README.md, "Status values"). */
-export function statusLabel(status: string, note: string | null): { text: string; tone: Tone } {
-  const why = note?.trim();
-  switch (status) {
-    case "sent":
-      return { text: "Sent, waiting for the office", tone: "waiting" };
-    case "received":
-      return { text: "Received by the office", tone: "progress" };
-    case "with_desk":
-      return { text: "With the desk", tone: "progress" };
-    case "held":
-      return { text: "Held by the desk", tone: "attention" };
-    case "sent_back":
-      return { text: why ? `Sent back: ${why}` : "Sent back by the desk", tone: "attention" };
-    case "approved":
-      return { text: "Approved", tone: "good" };
-    case "rejected":
-      return { text: why ? `Not used: ${why}` : "Not used", tone: "stopped" };
-    case "refused":
-      return { text: "Not accepted — call the desk", tone: "stopped" };
-    default:
-      return { text: status, tone: "waiting" };
-  }
-}
-
-/** A story still on its way: the slug is worth waiting for. */
-export function expectsSlug(status: string): boolean {
-  return status === "sent" || status === "received" || status === "with_desk" || status === "held" || status === "sent_back";
-}
-
-/** Upload instructions only make sense while the story can still be used. */
-export function wantsFootage(status: string): boolean {
-  return status !== "rejected" && status !== "refused";
+  reporter_code: string;   // A-Z0-9 only, upper case
+  location_code: string;   // a District.code
+  location_place: string;  // optional rural place, e.g. "Chomu"
 }
 
 /** "kamalkant " -> "KAMALKANT"; null when it cannot be a username (schema: ^[A-Z0-9_]{2,40}$). */
@@ -115,12 +66,89 @@ export function newClientId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-export function emptyDraft(): Draft {
-  return { client_id: newClientId(), headline: "", body: "", slug_subject: "", story_type: "", notes: "", urgent: false, reporter_name: "" };
+// ---- slug ----
+
+const DEVANAGARI = /[ऀ-ॿ]/;
+const REPORTER_MIN_NOTE = "Reporter code: at least 2 letters or numbers.";
+const HINDI_NOTE = "Your subject is in Hindi: the office will make the English slug.";
+const slugDateFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "2-digit" });
+
+export function hasDevanagari(text: string): boolean {
+  return DEVANAGARI.test(text);
 }
 
+/** "kamal kant" -> "KAMALKANT", "ram-09" -> "RAM09". Keeps A-Z and 0-9 only. */
+export function normaliseReporterCode(input: string): string {
+  return input.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/**
+ * "tanker overturn" -> "TANKER_OVERTURN"; null when empty or Hindi.
+ * Same rule as make_portal_slug() in the database: strip everything but ASCII letters and digits to "_" FIRST, then
+ * upper-case. So "straße" -> "STRA_E" and "ﬁle" -> "LE" on the phone and in the database alike.
+ */
+export function slugSubjectPart(subject: string): string | null {
+  if (hasDevanagari(subject)) return null;
+  const part = subject.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase();
+  return part !== "" ? part : null;
+}
+
+/** Today's date in Indian time as DDMMYY, e.g. "121226". */
+export function todaySlugDate(now: Date = new Date()): string {
+  const parts = slugDateFormat.formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("day")}${get("month")}${get("year")}`;
+}
+
+/** "Jaipur (Chomu)", "Jaipur" with an empty place, "" with no district. */
+export function placeLabel(district: District | undefined, place: string): string {
+  if (!district) return "";
+  const p = place.trim();
+  return p ? `${district.name} (${p})` : district.name;
+}
+
+/** The full slug when every part is present and valid; otherwise the plain-words reason why not. */
+export function slugPreview(d: Draft, now: Date = new Date()): { slug: string | null; note: string | null } {
+  const location = d.location_code.trim().toUpperCase();
+  if (location === "") return { slug: null, note: "Pick the district." };
+  const type = d.story_type.trim().toUpperCase();
+  if (type === "") return { slug: null, note: "Pick the story type." };
+  const subject = d.slug_subject.trim();
+  if (subject === "") return { slug: null, note: "Type the slug subject." };
+  if (hasDevanagari(subject)) return { slug: null, note: HINDI_NOTE };
+  const part = slugSubjectPart(subject);
+  if (part === null) return { slug: null, note: "Type the slug subject." };
+  if (part.length > LIMITS.subjectPart) return { slug: null, note: "Slug subject: at most 30 letters." };
+  const code = normaliseReporterCode(d.reporter_code);
+  if (code === "") return { slug: null, note: "Type your reporter code." };
+  if (code.length < LIMITS.reporterCodeMin) return { slug: null, note: REPORTER_MIN_NOTE };
+  if (code.length > LIMITS.reporterCode) return { slug: null, note: "Reporter code: at most 16 letters and numbers." };
+  return { slug: [todaySlugDate(now), location, part, type, code].join("_"), note: null };
+}
+
+/** True when Send may go: a full valid slug, or a Hindi subject with every other part set (the office makes the English slug). */
+export function slugReady(d: Draft, now: Date = new Date()): boolean {
+  if (slugPreview(d, now).slug !== null) return true;
+  if (!hasDevanagari(d.slug_subject)) return false;
+  const code = normaliseReporterCode(d.reporter_code);
+  return d.location_code.trim() !== "" && d.story_type.trim() !== "" && code.length >= LIMITS.reporterCodeMin && code.length <= LIMITS.reporterCode;
+}
+
+/** The first non-empty line is the heading; the rest (after the blank line) is the story. */
+export function splitStory(text: string): { headline: string; body: string } {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const i = lines.findIndex((l) => l.trim() !== "");
+  if (i < 0) return { headline: "", body: "" };
+  return { headline: (lines[i] ?? "").trim(), body: lines.slice(i + 1).join("\n").trim() };
+}
+
+export function emptyDraft(): Draft {
+  return { client_id: newClientId(), headline: "", body: "", slug_subject: "", story_type: "", reporter_code: "", location_code: "", location_place: "" };
+}
+
+/** True when any typed text is present (picked values such as the story type do not count). */
 export function draftHasText(d: Draft): boolean {
-  return d.headline.trim() !== "" || d.body.trim() !== "" || d.slug_subject.trim() !== "" || d.notes.trim() !== "";
+  return d.headline.trim() !== "" || d.body.trim() !== "" || d.slug_subject.trim() !== "" || d.reporter_code.trim() !== "" || d.location_place.trim() !== "";
 }
 
 // ---- localStorage, every access guarded (private mode, blocked storage, quota) ----
@@ -155,19 +183,21 @@ export function removeStore(key: string): boolean {
 }
 
 const draftKey = (userId: string) => `portal_draft_v1:${userId}`;
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
+/** Old drafts (notes, urgent, reporter_name) are read but their old fields are dropped on purpose: the portal no longer sends them. */
 export function loadDraft(userId: string): Draft {
-  const d = readStore<Partial<Draft>>(draftKey(userId));
+  const d = readStore<Record<string, unknown>>(draftKey(userId));
   if (!d || typeof d.client_id !== "string" || d.client_id === "") return emptyDraft();
   return {
     client_id: d.client_id,
-    headline: typeof d.headline === "string" ? d.headline : "",
-    body: typeof d.body === "string" ? d.body : "",
-    slug_subject: typeof d.slug_subject === "string" ? d.slug_subject : "",
-    story_type: typeof d.story_type === "string" ? d.story_type : "",
-    notes: typeof d.notes === "string" ? d.notes : "",
-    urgent: d.urgent === true,
-    reporter_name: typeof d.reporter_name === "string" ? d.reporter_name : "",
+    headline: text(d.headline),
+    body: text(d.body),
+    slug_subject: text(d.slug_subject),
+    story_type: text(d.story_type),
+    reporter_code: normaliseReporterCode(text(d.reporter_code)),
+    location_code: text(d.location_code),
+    location_place: text(d.location_place),
   };
 }
 
@@ -176,21 +206,6 @@ export const clearDraft = (userId: string) => removeStore(draftKey(userId));
 
 export function sameDraft(a: Draft, b: Draft): boolean {
   return a.client_id === b.client_id && a.headline === b.headline && a.body === b.body && a.slug_subject === b.slug_subject &&
-    a.story_type === b.story_type && a.notes === b.notes && a.urgent === b.urgent && a.reporter_name === b.reporter_name;
-}
-
-export function timeAgo(timestamp: string): string {
-  const minutes = Math.max(0, Math.floor((Date.now() - new Date(timestamp).getTime()) / 60000));
-  if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)} hr ago`;
-  return `${Math.floor(minutes / 1440)} d ago`;
-}
-
-/** The first non-empty line is the heading; the rest (after the blank line) is the story. */
-export function splitStory(text: string): { headline: string; body: string } {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const i = lines.findIndex((l) => l.trim() !== "");
-  if (i < 0) return { headline: "", body: "" };
-  return { headline: (lines[i] ?? "").trim(), body: lines.slice(i + 1).join("\n").trim() };
+    a.story_type === b.story_type && a.reporter_code === b.reporter_code && a.location_code === b.location_code &&
+    a.location_place === b.location_place;
 }
