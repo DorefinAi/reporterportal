@@ -5,14 +5,18 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 // The portal talks only to Supabase (samvadia/backend/portal_cloud/README.md is the contract).
 // Both settings are public build-time values; the row-level security in schema.sql is what protects the data.
 const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim();
-const SUPABASE_ANON_KEY = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "").trim();
+// Supabase now calls this the publishable key. Keep the anon-key name as a fallback for
+// existing deployments until their environment variables have been updated.
+const SUPABASE_PUBLISHABLE_KEY = (
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ""
+).trim();
 
 /**
  * live: both settings present. demo: settings missing in development only.
  * unconfigured: a production build without settings, which must never pretend to send stories.
  */
 export const portalMode: "live" | "demo" | "unconfigured" =
-  SUPABASE_URL !== "" && SUPABASE_ANON_KEY !== "" ? "live" : process.env.NODE_ENV === "production" ? "unconfigured" : "demo";
+  SUPABASE_URL !== "" && SUPABASE_PUBLISHABLE_KEY !== "" ? "live" : process.env.NODE_ENV === "production" ? "unconfigured" : "demo";
 
 export const supabaseEnabled = portalMode === "live";
 
@@ -45,7 +49,7 @@ export function supabase(): SupabaseClient {
   if (!supabaseEnabled) throw new Error("Supabase is not configured");
   if (!client) {
     // Default auth storage (localStorage) keeps the reporter signed in across reloads.
-    client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     });
   }

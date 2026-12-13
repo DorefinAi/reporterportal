@@ -1,36 +1,38 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# First Reporter portal
 
-## Getting Started
+Next.js client app for the reporter portal. Reporter authentication and submissions use Supabase directly; the office
+backend syncs submissions and statuses using its private service-role key. Never put that service-role key in this app.
 
-First, run the development server:
+## Local setup
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Install dependencies with `npm install`, then create `.env.local` with the public browser settings:
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable-key>
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The `.env.local` in this checkout is already set for the `reporterportal` Supabase project. These settings are public;
+row-level security in `../backend/portal_cloud/schema.sql` protects the data. The office service key belongs only in
+the backend's private environment.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Supabase schema migrations
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+The portal database schema lives in `supabase/migrations/`. To add a change, create a new timestamped SQL migration
+there, review it, and apply it to the linked Supabase project with:
 
-## Learn More
+```powershell
+npx supabase db push --remote
+```
 
-To learn more about Next.js, take a look at the following resources:
+This checkout is linked to project `bttbjypirurgbdddyxmi`. Supabase CLI authentication is provided by the user's
+`SUPABASE_ACCESS_TOKEN` environment variable. The initial migration is `20261213000100_reporter_portal.sql`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The canonical schema contract is `../backend/portal_cloud/schema.sql`; keep that file and the migration in sync when
+changing portal tables or row-level security.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Run locally
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```powershell
+npm run dev
+```
