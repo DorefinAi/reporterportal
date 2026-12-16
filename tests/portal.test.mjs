@@ -162,3 +162,10 @@ test("slugReady allows a valid slug or a Hindi subject, blocks the rest", () => 
   assert.equal(slugReady({ ...fullDraft, slug_subject: "टैंकर पलटा", location_code: "" }, NOW), false);
   assert.equal(slugReady({ ...fullDraft, slug_subject: "" }, NOW), false);
 });
+
+test("login: the shared username signs in as the shared account; others keep the reporters domain", async () => {
+  const { loginEmail } = await import("../src/lib/portal.ts");
+  assert.equal(loginEmail("REPORTER"), "reporter@vartamaanai.com");
+  assert.equal(loginEmail("reporter"), "reporter@vartamaanai.com");
+  assert.equal(loginEmail("KAMALKANT"), "kamalkant@reporters.vartamaanai.com");
+});

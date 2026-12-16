@@ -52,7 +52,11 @@ export function normaliseUsername(input: string): string | null {
   return /^[A-Z0-9_]{2,40}$/.test(name) ? name : null;
 }
 
+/** The one shared login for all reporters: username "reporter" signs in as this Supabase account. */
+export const SHARED_LOGIN = { username: "REPORTER", email: "reporter@vartamaanai.com" } as const;
+
 export function loginEmail(username: string): string {
+  if (username.toUpperCase() === SHARED_LOGIN.username) return SHARED_LOGIN.email;
   return `${username.toLowerCase()}@${LOGIN_DOMAIN}`;
 }
 
