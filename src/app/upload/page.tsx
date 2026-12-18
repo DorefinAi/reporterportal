@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import { type Attachment, VisualPicker, toAttachment } from "@/components/send/MediaPicker";
-import { type UploadJob, UploadList, jobActive } from "@/components/send/UploadList";
-import { supabase } from "@/lib/supabase";
-import { UploadError, fileProblem, uploadFile } from "@/lib/uploads";
+import { UploadList } from "@/components/send/UploadList";
+import { useUploads } from "@/components/send/UploadQueue";
+import { fileProblem } from "@/lib/uploads";
 import { useApp } from "@/components/AppShell";
 import {
   type Draft,
@@ -61,19 +61,11 @@ export default function SendStoryPage() {
   useEffect(() => {
     filesRef.current = files;
   }, [files]);
-  /** Files on their way to the office, oldest first. One is sent at a time. */
-  const [jobs, setJobs] = useState<UploadJob[]>([]);
-  const jobsRef = useRef<UploadJob[]>([]);
-  const uploading = useRef(false);
+  /** Files on their way to the office: the queue lives in AppShell, so leaving this page does not stop them. */
+  const uploads = useUploads();
   /** Files the picker refused (wrong type or too large), named for the reporter. */
   const [refused, setRefused] = useState<string | null>(null);
-  useEffect(
-    () => () => {
-      filesRef.current.forEach((a) => URL.revokeObjectURL(a.url));
-      jobsRef.current.forEach((j) => URL.revokeObjectURL(j.att.url));
-    },
-    []
-  );
+  useEffect(() => () => filesRef.current.forEach((a) => URL.revokeObjectURL(a.url)), []);
   const addFiles = (list: File[]) => {
     const ok = list.filter((x) => fileProblem(x) === null);
     const bad = list.filter((x) => fileProblem(x) !== null);
@@ -81,64 +73,6 @@ export default function SendStoryPage() {
     setFiles((f) => [...f, ...ok.map((x) => toAttachment(x))]);
   };
 
-  const changeJobs = (f: (js: UploadJob[]) => UploadJob[]) => {
-    jobsRef.current = f(jobsRef.current);
-    setJobs(jobsRef.current);
-  };
-  const patchJob = (key: string, p: Partial<UploadJob>) => changeJobs((js) => js.map((j) => (j.key === key ? { ...j, ...p } : j)));
-
-  /** Sends the next waiting file, then the one after, until none is waiting. */
-  const pump = () => {
-    if (uploading.current) return;
-    const next = jobsRef.current.find((j) => j.state === "waiting");
-    if (!next) return;
-    uploading.current = true;
-    patchJob(next.key, { state: "sending", error: null });
-    let shown = 0;
-    void (async () => {
-      try {
-        await uploadFile({
-          submissionId: next.submissionId,
-          file: next.att.file,
-          uploadId: next.uploadId,
-          token: async () => (await supabase().auth.getSession()).data.session?.access_token ?? null,
-          onUploadId: (id) => patchJob(next.key, { uploadId: id }),
-          onProgress: (n) => {
-            // At most four screen updates a second.
-            const t = Date.now();
-            if (t - shown < 250) return;
-            shown = t;
-            patchJob(next.key, { sent: n });
-          },
-        });
-        patchJob(next.key, { state: "sent", sent: next.att.file.size });
-      } catch (err) {
-        const e = err instanceof UploadError ? err : new UploadError("Not sent. Tap Retry.", true);
-        patchJob(next.key, { state: "failed", error: e.message, canRetry: e.retry });
-      } finally {
-        uploading.current = false;
-        pump();
-      }
-    })();
-  };
-  const retryJob = (key: string) => {
-    patchJob(key, { state: "waiting", error: null });
-    pump();
-  };
-  const dropJobs = (keep: (j: UploadJob) => boolean) =>
-    changeJobs((js) => js.filter((j) => (keep(j) ? true : (URL.revokeObjectURL(j.att.url), false))));
-  const busyUploading = jobs.some(jobActive);
-
-  // Closing or reloading the page stops an upload: ask first.
-  useEffect(() => {
-    if (!busyUploading) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [busyUploading]);
   const removeFile = (id: string) => setFiles((f) => f.filter((a) => (a.id === id ? (URL.revokeObjectURL(a.url), false) : true)));
   /** The latest draft, for comparing after an await */
   const draftRef = useRef(draft);
@@ -252,13 +186,7 @@ export default function SendStoryPage() {
         files: attach ? picked.length : 0, noFiles: live && id === null && picked.length > 0,
       });
       if (attach) {
-        changeJobs((js) => [
-          ...js,
-          ...picked.map((att) => ({
-            key: `${id}:${att.id}`, submissionId: id, headline, att, state: "waiting" as const, sent: 0, error: null, canRetry: true, uploadId: null,
-          })),
-        ]);
-        pump();
+        uploads.add(id, headline, picked);
       } else {
         picked.forEach((a) => URL.revokeObjectURL(a.url));
       }
@@ -311,7 +239,7 @@ export default function SendStoryPage() {
             {live ? (
               <p className="mt-2 text-sm text-emerald-900">
                 {feedback.files > 0
-                  ? `Your ${feedback.files === 1 ? "file is" : `${feedback.files} files are`} uploading below. Keep this page open until each says Sent.`
+                  ? `Your ${feedback.files === 1 ? "file is" : `${feedback.files} files are`} uploading below. Keep the portal open until each says Sent.`
                   : feedback.noFiles
                     ? "The files could not be attached. Send them by FTP with this slug."
                     : "No files attached. You can also send photos and videos by FTP with this slug."}
@@ -325,7 +253,7 @@ export default function SendStoryPage() {
           </div>
         )}
 
-        <UploadList jobs={jobs} onRetry={retryJob} onRemove={(key) => dropJobs((j) => j.key !== key)} onClear={() => dropJobs(jobActive)} />
+        <UploadList jobs={uploads.jobs} onRetry={uploads.retry} onRemove={uploads.remove} onClear={uploads.clearFinished} />
 
         {!live && (
           <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-bold text-amber-900">

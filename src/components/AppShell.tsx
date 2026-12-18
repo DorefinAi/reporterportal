@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import BottomNav from "@/components/BottomNav";
 import SideNav from "@/components/SideNav";
 import LoginPage from "@/components/LoginPage";
+import { UploadQueueProvider, UploadStrip } from "@/components/send/UploadQueue";
 import { DEMO_DISTRICTS } from "@/lib/locations";
 import { forgetSavedSession, isDemoLogin, portalMode, supabase, supabaseEnabled, timeoutSignal } from "@/lib/supabase";
 import {
@@ -458,14 +459,18 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <AppContext.Provider value={value}>
-      <div className="relative mx-auto min-h-dvh max-w-lg md:flex md:max-w-none">
-        <SideNav />
-        {/* Keyed by user: another reporter signing in gets a fresh Send page with their own draft */}
-        <main key={phase.userId} className="min-w-0 pb-28 md:flex-1 md:pb-12">
-          <div className="md:mx-auto md:max-w-5xl">{children}</div>
-        </main>
-        <BottomNav />
-      </div>
+      {/* Uploads outlive a page change; keyed by user so signing out stops them and the next login starts empty */}
+      <UploadQueueProvider key={phase.userId}>
+        <div className="relative mx-auto min-h-dvh max-w-lg md:flex md:max-w-none">
+          <SideNav />
+          {/* Keyed by user: another reporter signing in gets a fresh Send page with their own draft */}
+          <main key={phase.userId} className="min-w-0 pb-28 md:flex-1 md:pb-12">
+            <UploadStrip />
+            <div className="md:mx-auto md:max-w-5xl">{children}</div>
+          </main>
+          <BottomNav />
+        </div>
+      </UploadQueueProvider>
     </AppContext.Provider>
   );
 }

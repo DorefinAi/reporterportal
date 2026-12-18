@@ -43,7 +43,7 @@ export function UploadList({ jobs, onRetry, onRemove, onClear }: {
       </div>
       <p role="status" className={`mb-3 text-sm ${busy ? "font-bold text-signal" : failed ? "font-bold text-red-800" : "text-emerald-800"}`}>
         {busy
-          ? `Uploading ${sent} of ${jobs.length} sent. Keep this page open until all are sent.`
+          ? `Uploading ${sent} of ${jobs.length} sent. Keep the portal open until all are sent.`
           : failed
             ? `${failed} not sent. Tap Retry, or send ${failed === 1 ? "it" : "them"} by FTP.`
             : "All sent. The office saves them with the story."}
