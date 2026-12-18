@@ -40,7 +40,8 @@ interface AppContextType {
    * Resolves once the story is stored (or was already stored); throws with a message to show.
    * slug: the slug the database made (null for a Hindi subject: the office makes it).
    */
-  sendStory: (d: Draft) => Promise<{ slug: string | null }>;
+  /** id: the stored story, for attaching files (null in demo mode). */
+  sendStory: (d: Draft) => Promise<{ slug: string | null; id: string | null }>;
   logout: () => Promise<void>;
 }
 
@@ -376,7 +377,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   }, [enter, local]);
 
   const sendStory = useCallback(
-    async (d: Draft): Promise<{ slug: string | null }> => {
+    async (d: Draft): Promise<{ slug: string | null; id: string | null }> => {
       // The headline is taken from the first line of the story; the office sees both parts.
       const { headline, body } = splitStory(d.body);
       const args = {
@@ -392,7 +393,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       if (local) {
         // Demo: nothing is stored, the send just takes a moment.
         await wait(1000);
-        return { slug: slugPreview(d).slug };
+        return { slug: slugPreview(d).slug, id: null };
       }
       // One write path: the send_story database function (the login has no direct insert right). It sets the date and
       // the slug and, on a repeat of the same client_id, returns the stored ones instead of storing again.
@@ -410,8 +411,9 @@ function Shell({ children }: { children: React.ReactNode }) {
         if (error.code === "23514") throw new Error("Check the district, story type, slug subject and reporter code.");
         throw new Error("The server did not take it. Your story is kept on this phone.");
       }
-      const slug = (data as { portal_slug?: unknown } | null)?.portal_slug;
-      return { slug: typeof slug === "string" && slug !== "" ? slug : null };
+      const row = data as { portal_slug?: unknown; id?: unknown } | null;
+      const slug = row?.portal_slug;
+      return { slug: typeof slug === "string" && slug !== "" ? slug : null, id: typeof row?.id === "string" ? row.id : null };
     },
     [local]
   );

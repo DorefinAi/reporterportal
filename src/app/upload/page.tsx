@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Send } from "lucide-react";
 import { type Attachment, VisualPicker, toAttachment } from "@/components/send/MediaPicker";
+import { type UploadJob, UploadList, jobActive } from "@/components/send/UploadList";
+import { supabase } from "@/lib/supabase";
+import { UploadError, fileProblem, uploadFile } from "@/lib/uploads";
 import { useApp } from "@/components/AppShell";
 import {
   type Draft,
@@ -22,7 +25,7 @@ import {
 } from "@/lib/portal";
 
 type Feedback =
-  | { kind: "sent"; headline: string; slug: string | null; note: string | null }
+  | { kind: "sent"; headline: string; slug: string | null; note: string | null; files: number; noFiles: boolean }
   | { kind: "error"; message: string }
   | null;
 
@@ -58,8 +61,84 @@ export default function SendStoryPage() {
   useEffect(() => {
     filesRef.current = files;
   }, [files]);
-  useEffect(() => () => filesRef.current.forEach((a) => URL.revokeObjectURL(a.url)), []);
-  const addFiles = (list: File[]) => setFiles((f) => [...f, ...list.map((x) => toAttachment(x))]);
+  /** Files on their way to the office, oldest first. One is sent at a time. */
+  const [jobs, setJobs] = useState<UploadJob[]>([]);
+  const jobsRef = useRef<UploadJob[]>([]);
+  const uploading = useRef(false);
+  /** Files the picker refused (wrong type or too large), named for the reporter. */
+  const [refused, setRefused] = useState<string | null>(null);
+  useEffect(
+    () => () => {
+      filesRef.current.forEach((a) => URL.revokeObjectURL(a.url));
+      jobsRef.current.forEach((j) => URL.revokeObjectURL(j.att.url));
+    },
+    []
+  );
+  const addFiles = (list: File[]) => {
+    const ok = list.filter((x) => fileProblem(x) === null);
+    const bad = list.filter((x) => fileProblem(x) !== null);
+    setRefused(bad.length ? bad.map((x) => `${x.name}: ${fileProblem(x)}`).join(" ") : null);
+    setFiles((f) => [...f, ...ok.map((x) => toAttachment(x))]);
+  };
+
+  const changeJobs = (f: (js: UploadJob[]) => UploadJob[]) => {
+    jobsRef.current = f(jobsRef.current);
+    setJobs(jobsRef.current);
+  };
+  const patchJob = (key: string, p: Partial<UploadJob>) => changeJobs((js) => js.map((j) => (j.key === key ? { ...j, ...p } : j)));
+
+  /** Sends the next waiting file, then the one after, until none is waiting. */
+  const pump = () => {
+    if (uploading.current) return;
+    const next = jobsRef.current.find((j) => j.state === "waiting");
+    if (!next) return;
+    uploading.current = true;
+    patchJob(next.key, { state: "sending", error: null });
+    let shown = 0;
+    void (async () => {
+      try {
+        await uploadFile({
+          submissionId: next.submissionId,
+          file: next.att.file,
+          uploadId: next.uploadId,
+          token: async () => (await supabase().auth.getSession()).data.session?.access_token ?? null,
+          onUploadId: (id) => patchJob(next.key, { uploadId: id }),
+          onProgress: (n) => {
+            // At most four screen updates a second.
+            const t = Date.now();
+            if (t - shown < 250) return;
+            shown = t;
+            patchJob(next.key, { sent: n });
+          },
+        });
+        patchJob(next.key, { state: "sent", sent: next.att.file.size });
+      } catch (err) {
+        const e = err instanceof UploadError ? err : new UploadError("Not sent. Tap Retry.", true);
+        patchJob(next.key, { state: "failed", error: e.message, canRetry: e.retry });
+      } finally {
+        uploading.current = false;
+        pump();
+      }
+    })();
+  };
+  const retryJob = (key: string) => {
+    patchJob(key, { state: "waiting", error: null });
+    pump();
+  };
+  const dropJobs = (keep: (j: UploadJob) => boolean) =>
+    changeJobs((js) => js.filter((j) => (keep(j) ? true : (URL.revokeObjectURL(j.att.url), false))));
+  const busyUploading = jobs.some(jobActive);
+
+  // Closing or reloading the page stops an upload: ask first.
+  useEffect(() => {
+    if (!busyUploading) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busyUploading]);
   const removeFile = (id: string) => setFiles((f) => f.filter((a) => (a.id === id ? (URL.revokeObjectURL(a.url), false) : true)));
   /** The latest draft, for comparing after an await */
   const draftRef = useRef(draft);
@@ -154,7 +233,7 @@ export default function SendStoryPage() {
     const sent = draftRef.current;
     const sentPreview = slugPreview(sent);
     try {
-      const { slug } = await sendStory(sent);
+      const { slug, id } = await sendStory(sent);
       // Stored. Start a new draft with a new client_id. The reporter and district stay for the next story.
       const fresh: Draft = { ...emptyDraft(), reporter_code: sent.reporter_code, location_code: sent.location_code };
       if (sameDraft(draftRef.current, sent)) {
@@ -165,9 +244,26 @@ export default function SendStoryPage() {
         // Changed while sending (the form is locked, so only in theory): keep the text under a new client_id.
         setKept(replaceDraft({ ...draftRef.current, client_id: fresh.client_id }));
       }
-      setFeedback({ kind: "sent", headline: splitStory(sent.body).headline, slug, note: slug ? null : (sentPreview.note ?? "The office will make the slug.") });
-      filesRef.current.forEach((a) => URL.revokeObjectURL(a.url));
+      const headline = splitStory(sent.body).headline;
+      const picked = filesRef.current;
+      const attach = live && id !== null && picked.length > 0;
+      setFeedback({
+        kind: "sent", headline, slug, note: slug ? null : (sentPreview.note ?? "The office will make the slug."),
+        files: attach ? picked.length : 0, noFiles: live && id === null && picked.length > 0,
+      });
+      if (attach) {
+        changeJobs((js) => [
+          ...js,
+          ...picked.map((att) => ({
+            key: `${id}:${att.id}`, submissionId: id, headline, att, state: "waiting" as const, sent: 0, error: null, canRetry: true, uploadId: null,
+          })),
+        ]);
+        pump();
+      } else {
+        picked.forEach((a) => URL.revokeObjectURL(a.url));
+      }
       setFiles([]);
+      setRefused(null);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       setFeedback({ kind: "error", message: err instanceof Error ? err.message : "Not sent — try again. Your story is kept on this phone." });
@@ -199,7 +295,7 @@ export default function SendStoryPage() {
     <div className="pb-8">
       <header className="sticky top-0 z-40 border-b border-border bg-background px-4 py-5 md:px-12">
         <h1 className="text-[24px] font-black leading-tight tracking-[-0.03em] text-brand">Send a story</h1>
-        <p className="mt-0.5 text-sm text-muted">Story text for the office. Photos and videos go by FTP.</p>
+        <p className="mt-0.5 text-sm text-muted">Story text, photos and videos for the office.</p>
       </header>
 
       <div className="mx-auto max-w-2xl space-y-6 px-4 pb-12 pt-6 md:max-w-3xl md:px-12">
@@ -214,7 +310,11 @@ export default function SendStoryPage() {
             )}
             {live ? (
               <p className="mt-2 text-sm text-emerald-900">
-                {feedback.slug ? "Send your photos and videos by FTP with this slug." : "Send your photos and videos by FTP to your district folder."}
+                {feedback.files > 0
+                  ? `Your ${feedback.files === 1 ? "file is" : `${feedback.files} files are`} uploading below. Keep this page open until each says Sent.`
+                  : feedback.noFiles
+                    ? "The files could not be attached. Send them by FTP with this slug."
+                    : "No files attached. You can also send photos and videos by FTP with this slug."}
               </p>
             ) : (
               <p className="mt-2 text-sm text-emerald-900">Demo mode: nothing reached the office.</p>
@@ -224,6 +324,8 @@ export default function SendStoryPage() {
             </div>
           </div>
         )}
+
+        <UploadList jobs={jobs} onRetry={retryJob} onRemove={(key) => dropJobs((j) => j.key !== key)} onClear={() => dropJobs(jobActive)} />
 
         {!live && (
           <p role="note" className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-bold text-amber-900">
@@ -312,12 +414,10 @@ export default function SendStoryPage() {
             </div>
           </Section>
 
-          <Section title="Photos & videos" hint={live ? undefined : "(optional)"}>
-            {live ? (
-              <p className="text-sm text-foreground">Send photos and videos by FTP to your district folder, under the slug shown above.</p>
-            ) : (
-              <VisualPicker items={files} onAdd={addFiles} onRemove={removeFile} />
-            )}
+          <Section title="Photos & videos" hint="(optional)">
+            <VisualPicker items={files} onAdd={addFiles} onRemove={removeFile} />
+            {refused && <p role="alert" className="mt-2 text-sm font-semibold text-red-800">Not added. {refused}</p>}
+            <p className={help}>Up to 5 GB each. They upload after you tap Send. Large videos can also go by FTP with the slug.</p>
           </Section>
           </fieldset>
 
