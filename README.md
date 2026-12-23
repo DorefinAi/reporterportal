@@ -1,4 +1,4 @@
-# First Reporter portal
+# Finreporter portal
 
 Next.js client app for the reporter portal. Reporter authentication and submissions use Supabase directly; the office
 backend syncs submissions and statuses using its private service-role key. Never put that service-role key in this app.

@@ -19,7 +19,7 @@ export default function SideNav() {
     <aside className="hidden md:sticky md:top-0 md:flex md:h-dvh md:w-64 md:shrink-0 md:flex-col md:border-r md:border-border md:bg-card">
       <div className="px-6 pb-8 pt-9">
         <img src="/brand/logo.png" alt="1st India News" className="h-12 w-auto" />
-        <p className="mt-3 text-xl font-black tracking-[-0.03em] text-brand">First Reporter</p>
+        <p className="mt-3 text-xl font-black tracking-[-0.03em] text-brand">Finreporter</p>
       </div>
 
       <nav aria-label="Main" className="flex flex-col gap-2 px-3">
